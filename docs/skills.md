@@ -143,6 +143,16 @@ Research-first docs. Pick one [Diátaxis](https://diataxis.fr/) mode (tutorial, 
 
 Use `marketing-psychology` for marketing copy. Use `authoring-skills-and-rules` to write a Skill, not a README.
 
+### `git-hygiene`
+
+Audits and safely cleans local git workspace clutter: stale or prunable worktrees, harness-managed worktrees, merged or squash-merged (`[gone]`) local branches, aged stashes, wedged git states (interrupted merge/rebase/cherry-pick/bisect, detached `HEAD`, stale `index.lock`), and local default-branch drift.
+
+Runs a bundled offline Node audit script (`scripts/audit.mjs`). First use offers a one-click fast-track (`safe defaults`, `4-question preference interview`, or `keep reminders off`) saved in `~/.balakit/git-hygiene.json` with an optional gitignored `<repo>/.balakit/git-hygiene.json` override. Reminders wire into opt-in native host hooks (Claude Code, Cursor, OpenCode) rather than standing prompt rules, stay silent when clean, and skip subagents.
+
+Do not use this for tags or releases. Use `release-deploy` for releases.
+
+**Say:** `/git-hygiene`, `/git-hygiene config`, or `/git-hygiene --all`
+
 ### `release-deploy`
 
 Cuts a GitHub tag release (and the npm publish that the tag workflow runs). Changelog-driven notes. First use in a repo runs a setup interview.

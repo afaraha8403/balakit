@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.24.0]
+
+### Features
+- Add `git-hygiene` skill with offline audit script, personal preference setup, and opt-in host hooks.
+
 ## [v1.23.0]
 
 ### Features

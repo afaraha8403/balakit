@@ -73,11 +73,12 @@ export const PLUGINS = [
   {
     name: "balakit-engineering",
     description:
-      "Engineering workflow skills: authoring, walkthrough, rationale, change-safety, UI craft, app verification, blinded eval, deliberation, inception, execute, TRL readiness loop, dissect, docs, release, and stealth browser fallback.",
+      "Engineering workflow skills: authoring, walkthrough, rationale, change-safety, UI craft, app verification, blinded eval, deliberation, inception, execute, TRL readiness loop, dissect, docs, git hygiene, release, and stealth browser fallback.",
     keywords: [
       "engineering",
       "dissect",
       "documentation",
+      "git",
       "release",
       "authoring",
       "ui",
@@ -94,6 +95,7 @@ export const PLUGINS = [
       "dissect",
       "documentation-writer",
       "execute",
+      "git-hygiene",
       "inception",
       "kit-workflows",
       "proving-change-safety",

@@ -130,6 +130,7 @@ export const TEAM_INIT_SKILLS = Object.freeze([
   "ui-craft",
   "verify-app",
   "documentation-writer",
+  "git-hygiene",
   "release-deploy",
 ]);
 

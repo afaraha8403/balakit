@@ -18,6 +18,7 @@ const INTERACTIVE_SKILLS = [
   "deep-deliberation",
   "dissect",
   "execute",
+  "git-hygiene",
   "inception",
   "release-deploy",
   "trl",
@@ -34,8 +35,8 @@ function walkFiles(dir) {
   return out;
 }
 
-test("catalog ships 23 consolidated skills with matching frontmatter names and <500-line bodies", () => {
-  assert.equal(SKILL_NAMES.length, 23);
+test("catalog ships 24 consolidated skills with matching frontmatter names and <500-line bodies", () => {
+  assert.equal(SKILL_NAMES.length, 24);
   for (const name of SKILL_NAMES) {
     const md = readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8");
     const lines = md.split(/\r?\n/);
@@ -132,4 +133,27 @@ test("ui-craft ships four one-level references, four workflow modes, and DOM vie
   assert.match(probe, /390×844/);
   assert.match(probe, /1440×900/);
   assert.match(probe, /horizontalOverflowPx/);
+});
+
+test("git-hygiene ships one-level references, bundled offline audit script, and keeps base.mdc rule-free", () => {
+  const dir = join(SKILLS_DIR, "git-hygiene");
+  const md = readFileSync(join(dir, "SKILL.md"), "utf8");
+  assert.equal(existsSync(join(dir, "scripts", "audit.mjs")), true);
+  assert.match(md, /scripts\/audit\.mjs/);
+  assert.match(md, /~\/\.balakit\/git-hygiene\.json/);
+
+  for (const ref of ["interview.md", "hooks.md"]) {
+    const refPath = join(dir, "references", ref);
+    assert.equal(existsSync(refPath), true, `Missing git-hygiene/references/${ref}`);
+    assert.match(md, new RegExp(`references/${ref}`), `git-hygiene/SKILL.md missing link to ${ref}`);
+    const refText = readFileSync(refPath, "utf8");
+    assert.doesNotMatch(
+      refText,
+      /references\/[a-z0-9-]+\.md/,
+      `git-hygiene/references/${ref} must stay one level deep`,
+    );
+  }
+
+  const base = readFileSync(join(ROOT, "rules", "base.mdc"), "utf8");
+  assert.doesNotMatch(base, /git-hygiene|git worktree list/);
 });

@@ -122,6 +122,7 @@ Ask the agent by name. One sentence each. Full pages: [Skills](docs/skills.md).
 | Write a Skill or rule | [`authoring-skills-and-rules`](docs/skills.md#authoring-skills-and-rules) | Frontmatter, layout, and craft across agents |
 | A/B a Skill or prompt change | [`blinded-eval`](docs/skills.md#blinded-eval) | Isolated candidates, the same organic prompt, judge from artifacts |
 | Write a README or guide | [`documentation-writer`](docs/skills.md#documentation-writer) | One Diátaxis mode, then STE / Global English |
+| Clean leftover worktrees, branches, stashes | [`git-hygiene`](docs/skills.md#git-hygiene) | Offline git audit script, harness-aware worktree flagging, personal config, opt-in host hooks |
 | Cut a GitHub / npm release | [`release-deploy`](docs/skills.md#release-deploy) | Tag-triggered releases from the changelog |
 | Browser automation is blocked | [`cloakbrowser-fallback`](docs/skills.md#cloakbrowser-fallback) | Stealth Chromium when 403 / Turnstile / CAPTCHA stops you |
 

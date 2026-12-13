@@ -1,6 +1,6 @@
 {
   "name": "balakit-media",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "Fal.ai media generation skill for images, video, upscale, and creative workflows.",
   "skills": "./skills/"
 }
