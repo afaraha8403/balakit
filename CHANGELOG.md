@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Features
+- Add `pr-artifacts` skill and `base` rule enforcement to attach commit-linked proof when GitHub Pull Request Artifacts is enabled.
+
 ## [v1.24.0]
 
 ### Features

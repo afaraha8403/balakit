@@ -85,6 +85,7 @@ Climb the ladder before writing code → stop at the first rung that works:
   - Bug: failing reproduction → pass.
   - Refactor: pass before → pass after.
 - **Prove it on the real artifact:** run the feature, read the actual value, inspect the diff. Compiling, a delegate summary, or "it looks right" is not proof.
+- **GitHub PR Artifacts [enforced when enabled]:** When opening, updating, or readying a GitHub pull request, run a read-only probe (`pull_request_artifact_read`, `gh pr-artifact list <pr>`, or `gh api repos/OWNER/REPO/pulls/<pr>/artifacts`). If the probe returns `200 OK`, you MUST run the `pr-artifacts` skill to attach commit-linked proof (visual comparison, verification report, or interactive HTML) to the Artifacts tab instead of dumping proof walls in comments. If disabled (`404`/`403`) or non-GitHub, skip cleanly and state why.
 - **Sequence verifiable units:** multi-step work checks each unit before the next. Do not batch verification at the end.
 - **Minimize reader load:** a competent reader should answer "where does X come from?" in thirty seconds. Collapse one-caller wrappers and shrink mutable scope.
 - **Skipped tests:** Explain in chat, not code comments.

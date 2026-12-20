@@ -119,6 +119,16 @@ Use this when the project has no scripted way to prove a feature or when an exis
 
 **Say:** `/verify-app` or `/verify-app --refresh`
 
+### `pr-artifacts`
+
+Publishes, updates, inspects, and enforces commit-linked proof artifacts on GitHub Pull Requests through the **Artifacts tab** (`generic` Markdown with `--attach` screenshots/videos or self-contained `embedded_html`).
+
+Before writing, it runs a read-only probe (`pull_request_artifact_read`, `gh pr-artifact list`, or `gh api`) to check whether Pull Request Artifacts is enabled on GitHub. When enabled (`200 OK`), the `base` standing rule enforces attaching proof before marking the PR ready. When disabled (`404`/`403`), it skips cleanly.
+
+Use `proving-change-safety` to prove one safety fact locally before opening a PR. Do not use this for GitHub Actions workflow artifacts, PR comments, or PR descriptions.
+
+**Say:** `/pr-artifacts` or "attach visual proof to PR #42"
+
 ## Author skills and docs
 
 `cloakbrowser-fallback` is opt-in. The others ship with default `init`.

@@ -114,6 +114,7 @@ Ask the agent by name. One sentence each. Full pages: [Skills](docs/skills.md).
 | You want | Skill | What it does |
 | --- | --- | --- |
 | Drive the app like a user (or `--refresh` existing map) | [`verify-app`](docs/skills.md#verify-app) | Generates or refreshes a repo-local verify skill against the running app |
+| Attach commit-linked proof to a GitHub PR | [`pr-artifacts`](docs/skills.md#pr-artifacts) | Probes GitHub Pull Request Artifacts and publishes Markdown or HTML proof to the PR Artifacts tab (enforced when enabled) |
 
 ### Author skills and docs
 

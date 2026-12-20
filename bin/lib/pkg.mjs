@@ -57,6 +57,7 @@ export const SKILL_ALIASES = Object.freeze({
   opinion: "execute",
   "prove-safety": "proving-change-safety",
   "write-docs": "documentation-writer",
+  "gh-pr-artifact": "pr-artifacts",
 });
 
 /** Skill directory slugs retired from disk; upgrade prunes their stale folders and links. */
@@ -129,6 +130,7 @@ export const TEAM_INIT_SKILLS = Object.freeze([
   "trl",
   "ui-craft",
   "verify-app",
+  "pr-artifacts",
   "documentation-writer",
   "git-hygiene",
   "release-deploy",

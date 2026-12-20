@@ -35,8 +35,8 @@ function walkFiles(dir) {
   return out;
 }
 
-test("catalog ships 24 consolidated skills with matching frontmatter names and <500-line bodies", () => {
-  assert.equal(SKILL_NAMES.length, 24);
+test("catalog ships 25 consolidated skills with matching frontmatter names and <500-line bodies", () => {
+  assert.equal(SKILL_NAMES.length, 25);
   for (const name of SKILL_NAMES) {
     const md = readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8");
     const lines = md.split(/\r?\n/);
@@ -156,4 +156,27 @@ test("git-hygiene ships one-level references, bundled offline audit script, and 
 
   const base = readFileSync(join(ROOT, "rules", "base.mdc"), "utf8");
   assert.doesNotMatch(base, /git-hygiene|git worktree list/);
+});
+
+test("pr-artifacts ships one-level references and base.mdc enforces it when enabled on GitHub", () => {
+  const dir = join(SKILLS_DIR, "pr-artifacts");
+  const md = readFileSync(join(dir, "SKILL.md"), "utf8");
+  assert.match(md, /pull_request_artifact_read/);
+  assert.match(md, /gh pr-artifact/);
+
+  for (const ref of ["cli-and-api.md", "proof-patterns.md"]) {
+    const refPath = join(dir, "references", ref);
+    assert.equal(existsSync(refPath), true, `Missing pr-artifacts/references/${ref}`);
+    assert.match(md, new RegExp(`references/${ref}`), `pr-artifacts/SKILL.md missing link to ${ref}`);
+    const refText = readFileSync(refPath, "utf8");
+    assert.doesNotMatch(
+      refText,
+      /references\/[a-z0-9-]+\.md/,
+      `pr-artifacts/references/${ref} must stay one level deep`,
+    );
+  }
+
+  const base = readFileSync(join(ROOT, "rules", "base.mdc"), "utf8");
+  assert.match(base, /GitHub PR Artifacts \[enforced when enabled\]/);
+  assert.match(base, /pr-artifacts/);
 });

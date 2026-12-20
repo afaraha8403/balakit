@@ -88,8 +88,8 @@ Not included: `seo-ai-search` (add it when you need it). Aliases: `global` → `
 
 ```text
 subsystem-walkthrough, design-rationale, proving-change-safety, kit-workflows,
-dissect, deep-deliberation, inception, execute, trl, verify-app, blinded-eval,
-authoring-skills-and-rules, documentation-writer, release-deploy
+dissect, deep-deliberation, inception, execute, trl, ui-craft, verify-app,
+pr-artifacts, documentation-writer, git-hygiene, release-deploy
 ```
 
 Opt-in (not in that list): `agent-ready`, `everything-seo`, `seo-audit`, `marketing-psychology`, `startup-marketing-brain`, `media-gen`, `notebooklm`, `cloakbrowser-fallback`.

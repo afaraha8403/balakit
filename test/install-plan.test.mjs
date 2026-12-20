@@ -283,6 +283,7 @@ test("defaultInitSkills honors --rules-only and packaged catalog", () => {
   assert.ok(TEAM_INIT_SKILLS.includes("kit-workflows"));
   assert.equal(TEAM_INIT_SKILLS.includes("opinion"), false);
   assert.ok(TEAM_INIT_SKILLS.includes("verify-app"));
+  assert.ok(TEAM_INIT_SKILLS.includes("pr-artifacts"));
   assert.ok(TEAM_INIT_SKILLS.includes("execute"));
   assert.ok(TEAM_INIT_SKILLS.includes("inception"));
   assert.ok(TEAM_INIT_SKILLS.includes("trl"));

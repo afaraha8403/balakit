@@ -1,7 +1,7 @@
 {
   "name": "balakit-engineering",
   "version": "1.24.0",
-  "description": "Engineering workflow skills: authoring, walkthrough, rationale, change-safety, UI craft, app verification, blinded eval, deliberation, inception, execute, TRL readiness loop, dissect, docs, git hygiene, release, and stealth browser fallback.",
+  "description": "Engineering workflow skills: authoring, walkthrough, rationale, change-safety, UI craft, app verification, PR artifacts, blinded eval, deliberation, inception, execute, TRL readiness loop, dissect, docs, git hygiene, release, and stealth browser fallback.",
   "author": {
     "name": "Ali Farahat",
     "email": "ali@balacode.io",
@@ -18,6 +18,7 @@
     "release",
     "authoring",
     "ui",
+    "pr-artifacts",
     "balakit"
   ]
 }
