@@ -26,14 +26,18 @@ import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, rel } f
 import { renderClaudeRule, renderCopilotInstructions } from "./rule-adapters.mjs";
 import { getCapability } from "./agents.mjs";
 
-/** User-scope standing instruction files keyed by agent id. */
+/**
+ * User-scope standing instruction files as `[agentIds, absPath, displayKey]`.
+ * Agents that read the same file share one entry, so dropping one agent never
+ * prunes the block another agent still needs.
+ */
 export function userBlockTargets(home = homedir()) {
   return [
-    ["claude-code", join(home, ".claude", "CLAUDE.md"), "~/.claude/CLAUDE.md"],
-    ["codex", join(home, ".codex", "AGENTS.md"), "~/.codex/AGENTS.md"],
-    ["opencode", join(home, ".config", "opencode", "AGENTS.md"), "~/.config/opencode/AGENTS.md"],
-    ["copilot", join(home, ".copilot", "copilot-instructions.md"), "~/.copilot/copilot-instructions.md"],
-    ["gemini-cli", join(home, ".gemini", "GEMINI.md"), "~/.gemini/GEMINI.md"],
+    [["claude-code"], join(home, ".claude", "CLAUDE.md"), "~/.claude/CLAUDE.md"],
+    [["codex"], join(home, ".codex", "AGENTS.md"), "~/.codex/AGENTS.md"],
+    [["opencode"], join(home, ".config", "opencode", "AGENTS.md"), "~/.config/opencode/AGENTS.md"],
+    [["copilot"], join(home, ".copilot", "copilot-instructions.md"), "~/.copilot/copilot-instructions.md"],
+    [["gemini-cli", "antigravity"], join(home, ".gemini", "GEMINI.md"), "~/.gemini/GEMINI.md"],
   ];
 }
 
@@ -243,8 +247,8 @@ export function resolveRuleTargets({
   let staleCursor = null;
 
   if (scope === "user") {
-    for (const [id, abs, key] of userBlockTargets(home)) {
-      addBlock(abs, key, has(id) ? [id] : []);
+    for (const [ids, abs, key] of userBlockTargets(home)) {
+      addBlock(abs, key, ids.filter(has));
     }
     const hadCursor = surfaces.some((x) => x.startsWith("~/.cursor/rules"));
     if (has("cursor") || (!pruneUnselected && hadCursor)) {

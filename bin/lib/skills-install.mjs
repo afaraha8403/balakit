@@ -34,6 +34,7 @@ import { getCapability } from "./agents.mjs";
  */
 export const AGENT_SKILL_PATHS = Object.freeze({
   amp: { project: ".agents/skills", user: ".config/agents/skills" },
+  antigravity: { project: ".agents/skills", user: ".gemini/config/skills" },
   "claude-code": { project: ".claude/skills", user: ".claude/skills" },
   cline: { project: ".agents/skills", user: ".agents/skills" },
   codex: { project: ".agents/skills", user: ".codex/skills" },

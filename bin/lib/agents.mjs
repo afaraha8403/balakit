@@ -181,6 +181,20 @@ export const AGENTS = [
       existsSync(join(cwd, ".gemini")) || existsSync(join(home, ".gemini")),
   },
   {
+    id: "antigravity",
+    label: "Google Antigravity",
+    skillsShId: "antigravity",
+    standing: "agents-md",
+    scoped: "none",
+    personal: "user-file",
+    agentSkills: "verified",
+    rulesConfidence: "verified",
+    source: "https://antigravity.google/docs/customization-discovery",
+    // Gemini CLI also uses ~/.gemini, so look for the folders only Antigravity creates.
+    detect: (_cwd, home) =>
+      ["config", "antigravity", "antigravity-cli"].some((d) => existsSync(join(home, ".gemini", d))),
+  },
+  {
     id: "zed",
     label: "Zed",
     skillsShId: "zed",

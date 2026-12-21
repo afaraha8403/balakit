@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.25.0]
+
 ### Features
 - Add `pr-artifacts` skill and `base` rule enforcement to attach commit-linked proof when GitHub Pull Request Artifacts is enabled.
+- Add `antigravity` agent target for the Google Antigravity App, `agy` CLI, and IDE. User-scope skills link into `~/.gemini/config/skills`. Rules use the `~/.gemini/GEMINI.md` block that Gemini CLI also reads. Existing installs must add it once: run `npx balakit@latest init --scope user --agents <ids>` with `antigravity` in the list.
 
 ## [v1.24.0]
 

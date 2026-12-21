@@ -228,7 +228,7 @@ Reload Cursor if plugins/local changed. Do not npm publish.
 | Amazon Q / Kiro | Native CLI skills (`.kiro/skills` / `~/.kiro/skills`) or `plugins/balakit-*` | `AGENTS.md` when supported |
 | ChatGPT / Codex | Native CLI skills (`.agents/skills` / `~/.codex/skills`) or [OpenAI plugin catalog](https://developers.openai.com/codex/plugins). **IDE extension: no plugins.** | `AGENTS.md` (project), `~/.codex/AGENTS.md` (user) |
 | Claude Code | Native CLI skills (`.claude/skills` / `~/.claude/skills`) or `.claude-plugin/` marketplace | `CLAUDE.md` + `.claude/rules/*.md` (project), `~/.claude/CLAUDE.md` (user) |
-| OpenCode & Gemini CLI | Zero-dep native CLI installer on Node 18+ | `AGENTS.md` (project), `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` (user) |
+| OpenCode, Gemini CLI & Antigravity | Zero-dep native CLI installer on Node 18+ (Antigravity: `~/.gemini/config/skills`) | `AGENTS.md` (project), `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` (user) |
 | Cline, Kilo, Windsurf, Roo, Zed, Amp, Continue, Junie | Zero-dep native CLI installer on Node 18+ | `AGENTS.md` when supported |
 
 Aider receives rules only (`AGENTS.md`). Google Jules is listed in the CLI matrix and is never auto-detected.

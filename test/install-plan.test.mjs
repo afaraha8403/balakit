@@ -33,6 +33,7 @@ import {
   TEAM_INIT_SKILLS,
   isHomeCwd,
 } from "../bin/cli.mjs";
+import { detectedAgents } from "../bin/lib/agents.mjs";
 import { loadRules } from "../bin/lib/catalog.mjs";
 import { hasManagedBlock } from "../bin/lib/render.mjs";
 
@@ -97,6 +98,30 @@ test("buildInstallPlan user+copilot records ~/.copilot/skills surface", () => {
   });
   assert.equal(plan.scope, "user");
   assert.ok(plan.surfaces.includes("~/.copilot/skills"));
+});
+
+test("buildInstallPlan user+antigravity links skills into the shared Antigravity config folder", () => {
+  const plan = buildInstallPlan({
+    ruleNames: ["base"],
+    skillNames: ["dissect"],
+    allRules: [sampleAlways],
+    agents: ["antigravity"],
+    reconcile: false,
+    scope: "user",
+    cwd,
+    home,
+  });
+  assert.ok(plan.surfaces.includes("~/.gemini/config/skills"));
+  assert.ok(plan.surfaces.includes("~/.gemini/GEMINI.md"));
+  assert.equal(plan.surfaces.includes("~/.gemini/skills"), false);
+  assert.equal(plan.surfaces.includes("~/.gemini/settings.json"), false);
+});
+
+test("detectedAgents reports Antigravity only when its own folders exist under ~/.gemini", () => {
+  mkdirSync(join(home, ".gemini"), { recursive: true });
+  assert.equal(detectedAgents(cwd, home).includes("antigravity"), false);
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  assert.ok(detectedAgents(cwd, home).includes("antigravity"));
 });
 
 test("buildInstallPlan user+cursor skills omit Copilot dest", () => {

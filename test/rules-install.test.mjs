@@ -217,6 +217,20 @@ test("installPersonalRules writes OpenCode, Copilot, and Gemini user standing bl
   assert.ok(hasManagedBlock(join(home, ".gemini", "GEMINI.md")));
 });
 
+test("Gemini CLI and Antigravity share one GEMINI.md block, and dropping either keeps it", () => {
+  const geminiMd = join(home, ".gemini", "GEMINI.md");
+  installPersonalRules([sampleNotes], { home, agents: ["gemini-cli", "antigravity"] });
+  assert.equal(readFileSync(geminiMd, "utf8").split("# Notes").length, 2, "block is written once");
+
+  for (const agents of [["antigravity"], ["gemini-cli"]]) {
+    installPersonalRules([sampleNotes], { home, agents, pruneUnselected: true });
+    assert.ok(hasManagedBlock(geminiMd), `${agents[0]} still needs the block`);
+  }
+
+  installPersonalRules([sampleNotes], { home, agents: ["codex"], pruneUnselected: true });
+  assert.equal(hasManagedBlock(geminiMd), false);
+});
+
 test("installPersonalRules writes user-level targets", () => {
   const { written } = installPersonalRules([sampleNotes], { home });
   assert.ok(written.some((w) => w.includes(".claude")));
