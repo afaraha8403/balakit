@@ -1,6 +1,6 @@
 {
   "name": "balakit-engineering",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "Engineering workflow skills: authoring, walkthrough, rationale, change-safety, UI craft, app verification, PR artifacts, blinded eval, deliberation, inception, execute, TRL readiness loop, dissect, docs, git hygiene, release, and stealth browser fallback.",
   "skills": "./skills/"
 }

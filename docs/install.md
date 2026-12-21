@@ -99,12 +99,13 @@ Canonical skill trees land in `.agents/skills/<name>` (project) or `~/.agents/sk
 | OpenCode | `.agents/skills` | `~/.config/opencode/skills` → `~/.agents/skills` | `AGENTS.md` | `~/.config/opencode/AGENTS.md` |
 | Copilot | `.agents/skills` | `~/.copilot/skills` → `~/.agents/skills` | `AGENTS.md` + `.github/instructions/<scoped>.instructions.md` | `~/.copilot/copilot-instructions.md` |
 | Gemini CLI | `.agents/skills` | `~/.gemini/skills` → `~/.agents/skills` | `AGENTS.md` | `~/.gemini/GEMINI.md` |
+| Antigravity | `.agents/skills` | `~/.gemini/config/skills` → `~/.agents/skills` | `AGENTS.md` | `~/.gemini/GEMINI.md` |
 
 Optional agents (Cline, Kilo, omp, Windsurf, Roo, Zed, Amp, Continue, Junie, and Kiro) use the same native installer where a verified skill directory exists. Standing rules write `AGENTS.md` when that client reads it. Continue and Amazon Q list `standing: none` in the CLI matrix (skills still install).
 
 Each picked tool receives only its own files. See [CLI → Which tools get which files](cli.md#which-tools-get-which-files).
 
-`balakit list` and `balakit status` print the capability matrix (`*` = detected). Detection seeds only the first install. If nothing is detected, a first install uses `cursor`, `claude-code`, and `codex`. Later runs reuse the tools recorded in the manifest. Copilot counts as detected only when Copilot's own files exist (`.github/copilot-instructions.md`, `.github/instructions`, `.github/prompts`, or `~/.copilot`), not for any repo with `.github/`.
+`balakit list` and `balakit status` print the capability matrix (`*` = detected). Detection seeds only the first install. If nothing is detected, a first install uses `cursor`, `claude-code`, and `codex`. Later runs reuse the tools recorded in the manifest, so `update` does not add a newly supported tool. Run `init --scope user --agents <every id you use>` to add one. Copilot counts as detected only when Copilot's own files exist (`.github/copilot-instructions.md`, `.github/instructions`, `.github/prompts`, or `~/.copilot`), not for any repo with `.github/`.
 
 ## Upgrading from an earlier version
 
@@ -124,7 +125,7 @@ Run `npx balakit@latest update` (or `npx balakit@latest doctor --fix`) to migrat
 | Amazon Q / Kiro | Native CLI skills (`.kiro/skills`) or `plugins/balakit-*` | `AGENTS.md` when supported |
 | ChatGPT / Codex | Native CLI skills or OpenAI catalog (IDE extension: no plugins) | `AGENTS.md` / `~/.codex/AGENTS.md` |
 | Claude Code | Native CLI skills or `.claude-plugin/` marketplace | `CLAUDE.md` / `~/.claude/CLAUDE.md` |
-| OpenCode, Gemini CLI, Cline, Kilo, Windsurf, … | Native CLI skills (Node 18+) | `AGENTS.md` + `~/.config/opencode/AGENTS.md` + `~/.gemini/GEMINI.md` |
+| OpenCode, Gemini CLI, Antigravity, Cline, Kilo, Windsurf, … | Native CLI skills (Node 18+) | `AGENTS.md` + `~/.config/opencode/AGENTS.md` + `~/.gemini/GEMINI.md` |
 
 Aider: rules only (`AGENTS.md`). Google Jules: registered, never auto-detected.
 

@@ -1,6 +1,6 @@
 {
   "name": "balakit-notebooklm",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "NotebookLM CLI and MCP expert skill for research, notebooks, and content generation.",
   "author": {
     "name": "Ali Farahat",

@@ -65,7 +65,7 @@ balakit init -y
 | Claude Code | `CLAUDE.md` block + `.claude/rules/<scoped>.md` | `~/.claude/CLAUDE.md` block |
 | Cursor alone | `.cursor/rules/*.mdc` (no duplicate `AGENTS.md`) | `~/.cursor/rules/*.mdc` |
 | Cursor + any `AGENTS.md` tool | Always-on rules once in `AGENTS.md` + scoped `.cursor/rules/<scoped>.mdc` | `~/.cursor/rules/*.mdc` |
-| Codex, OpenCode, Copilot, Gemini CLI, and other `AGENTS.md` readers | `AGENTS.md` block (Copilot also gets `.github/instructions/<scoped>.instructions.md`) | Codex `~/.codex/AGENTS.md` + `~/.codex/config.toml` (`default_mode_request_user_input`), OpenCode `~/.config/opencode/AGENTS.md`, Copilot `~/.copilot/copilot-instructions.md` + `~/.copilot/mcp-config.json`, Gemini CLI `~/.gemini/GEMINI.md` + `~/.gemini/settings.json` |
+| Codex, OpenCode, Copilot, Gemini CLI, Antigravity, and other `AGENTS.md` readers | `AGENTS.md` block (Copilot also gets `.github/instructions/<scoped>.instructions.md`) | Codex `~/.codex/AGENTS.md` + `~/.codex/config.toml` (`default_mode_request_user_input`), OpenCode `~/.config/opencode/AGENTS.md`, Copilot `~/.copilot/copilot-instructions.md` + `~/.copilot/mcp-config.json`, Gemini CLI `~/.gemini/GEMINI.md` + `~/.gemini/settings.json`, Antigravity `~/.gemini/GEMINI.md` (one block, shared with Gemini CLI) |
 
 Scoped rules write an on-demand copy to `.balakit/rules/<name>.md` (or `~/.balakit/rules/<name>.md`). `AGENTS.md`, `CLAUDE.md`, and user standing blocks then add a 1-line conditional pointer instead of inlining scoped prose. In user scope, BalaKit also installs `~/.balakit/mcp.mjs` and merges `mcpServers.balakit` without overwriting your existing MCP servers or Codex settings.
 
@@ -113,6 +113,7 @@ Used by `--agents` and printed by `list` / `status`. Detection looks at well-kno
 | `windsurf` | Windsurf | `windsurf` |
 | `roo` | Roo Code | `roo` |
 | `gemini-cli` | Gemini CLI | `gemini-cli` |
+| `antigravity` | Google Antigravity (App, `agy` CLI, IDE) | `antigravity` |
 | `zed` | Zed | `zed` |
 | `amp` | Amp | `amp` |
 | `continue` | Continue | `continue` |

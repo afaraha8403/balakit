@@ -276,6 +276,7 @@ export function cmdStatus({ json = false, cwd = process.cwd(), home = homedir() 
   console.log(`  ${mark(join(home, ".copilot", "copilot-instructions.md"))} ~/.copilot/copilot-instructions.md`);
   console.log(`  ${mark(join(home, ".copilot", "skills"))} ~/.copilot/skills`);
   console.log(`  ${mark(join(home, ".gemini", "GEMINI.md"))} ~/.gemini/GEMINI.md`);
+  console.log(`  ${mark(join(home, ".gemini", "config", "skills"))} ~/.gemini/config/skills`);
 
   if ((!atHome && rawHasMental(projectManifestPath(cwd))) || rawHasMental(globalManifestPath(home))) {
     console.log("\nMental:");

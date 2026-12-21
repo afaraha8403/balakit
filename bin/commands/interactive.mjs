@@ -27,6 +27,7 @@ function toolHint(id, scope) {
           opencode: "~/.config/opencode/AGENTS.md",
           copilot: "~/.copilot/copilot-instructions.md",
           "gemini-cli": "~/.gemini/GEMINI.md",
+          antigravity: "~/.gemini/GEMINI.md",
           cursor: "~/.cursor/rules",
         }[id] ?? "no user-wide rules file"
       : { "claude-code": "CLAUDE.md", cursor: ".cursor/rules" }[id] ??

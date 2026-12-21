@@ -1,6 +1,6 @@
 {
   "name": "balakit-core",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "Standing project rules: meta-principle, testing, comments, and changelog maintenance.",
   "author": {
     "name": "Ali Farahat",
