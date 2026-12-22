@@ -22,6 +22,7 @@ import { hasLegacySkillsLock } from "../lib/skills-install.mjs";
 import { AGENTS, detectedAgents, formatCapabilityMatrix } from "../lib/agents.mjs";
 import { MENTAL_REPO } from "../lib/mental-moved.mjs";
 import { listCursorLocalPlugins } from "../lib/cursor-native.mjs";
+import { resolveClaudeConfigDirs } from "../lib/claude-profiles.mjs";
 
 function rawHasMental(file) {
   if (!existsSync(file)) return false;
@@ -65,13 +66,13 @@ export function cmdList({ json = false } = {}) {
  * Kit health data for both scopes: manifests vs disk, retired artifacts,
  * cross-scope duplicates, and Cursor plugin + CLI overlap.
  */
-export function doctorReport({ cwd = process.cwd(), home = homedir() } = {}) {
+export function doctorReport({ cwd = process.cwd(), home = homedir(), env, claudeDirs = [] } = {}) {
   const atHome = isHomeCwd(cwd, home);
   const proj = atHome ? emptyManifest() : readManifest(projectManifestPath(cwd));
   const glob = readManifest(globalManifestPath(home));
   const reports = [
     ...(atHome ? [] : [verifyScope("project", { cwd, home })]),
-    verifyScope("user", { cwd, home }),
+    verifyScope("user", { cwd, home, env, claudeDirs }),
   ];
   const issues = reports.flatMap((r) => r.findings.filter((f) => f.level === "issue").map((f) => f.text));
   const warnings = reports.flatMap((r) => r.findings.filter((f) => f.level === "warn").map((f) => f.text));
@@ -124,6 +125,8 @@ export function doctorReport({ cwd = process.cwd(), home = homedir() } = {}) {
 export async function cmdDoctor({
   cwd = process.cwd(),
   home = homedir(),
+  env,
+  claudeDirs = [],
   json = false,
   fix = false,
   force = false,
@@ -132,10 +135,10 @@ export async function cmdDoctor({
 } = {}) {
   if (fix) {
     if (!json) console.log(`${CMD} v${VERSION} — doctor --fix${dryRun ? " [dry-run]" : ""}\n`);
-    await cmdUpdate({ cwd, home, yes: true, force, dryRun, scope, quietIntro: json });
+    await cmdUpdate({ cwd, home, env, claudeDirs, yes: true, force, dryRun, scope, quietIntro: json });
   }
 
-  const d = doctorReport({ cwd, home });
+  const d = doctorReport({ cwd, home, env, claudeDirs });
   const code = d.issues.length ? 1 : 0;
 
   if (json) {
@@ -195,12 +198,12 @@ function printSkillCounts(report, dir) {
   if (report.brokenLinks.length) console.log(`  ✖ broken links: ${report.brokenLinks.join(", ")}`);
 }
 
-export function cmdStatus({ json = false, cwd = process.cwd(), home = homedir() } = {}) {
+export function cmdStatus({ json = false, cwd = process.cwd(), home = homedir(), env, claudeDirs = [] } = {}) {
   const atHome = isHomeCwd(cwd, home);
   if (json) {
     const scopeNames = atHome ? ["user"] : ["project", "user"];
     const scopes = scopeNames.map((scope) => {
-      const r = verifyScope(scope, { cwd, home });
+      const r = verifyScope(scope, { cwd, home, env, claudeDirs });
       const { _corrupt, ...manifest } = r.manifest;
       return {
         scope,
@@ -263,14 +266,25 @@ export function cmdStatus({ json = false, cwd = process.cwd(), home = homedir() 
   }
 
   console.log("\nHome surfaces:");
-  printSkillCounts(verifyScope("user", { cwd, home }), "~/.agents/skills");
+  printSkillCounts(verifyScope("user", { cwd, home, env, claudeDirs }), "~/.agents/skills");
   console.log(`  ${mark(join(home, ".cursor", "rules"))} ~/.cursor/rules`);
   console.log(`  ${mark(join(home, ".cursor", "skills"))} ~/.cursor/skills`);
   const localPlugins = listCursorLocalPlugins(home);
   console.log(
     `  ${localPlugins.length ? "✓" : "·"} ~/.cursor/plugins/local${localPlugins.length ? ` (${localPlugins.join(", ")})` : ""}`,
   );
-  console.log(`  ${mark(join(home, ".claude", "CLAUDE.md"))} ~/.claude/CLAUDE.md`);
+  const claudeProfiles = resolveClaudeConfigDirs({
+    home,
+    env,
+    extraDirs: claudeDirs,
+    savedDirs: glob.claudeProfiles ?? [],
+  });
+  for (const cp of claudeProfiles) {
+    console.log(`  ${mark(join(cp.abs, "CLAUDE.md"))} ${cp.display}/CLAUDE.md`);
+    if (!cp.isDefault) {
+      console.log(`  ${mark(join(cp.abs, "skills"))} ${cp.display}/skills`);
+    }
+  }
   console.log(`  ${mark(join(home, ".codex", "AGENTS.md"))} ~/.codex/AGENTS.md`);
   console.log(`  ${mark(join(home, ".config", "opencode", "AGENTS.md"))} ~/.config/opencode/AGENTS.md`);
   console.log(`  ${mark(join(home, ".copilot", "copilot-instructions.md"))} ~/.copilot/copilot-instructions.md`);
@@ -325,10 +339,23 @@ export async function cmdUpdate(opts = {}) {
     if (ruleNames.length || skillNames.length) {
       jobs.push({ scope, ruleNames, skillNames, agents: opts.agents ?? (m.agents.length ? m.agents : undefined) });
     } else if (
-      findRetiredArtifacts(scope, { cwd, home }).length ||
+      findRetiredArtifacts(scope, {
+        cwd,
+        home,
+        env: opts.env,
+        claudeDirs: scope === "user" ? (opts.claudeDirs ?? []) : [],
+        savedClaudeDirs: scope === "user" ? (m.claudeProfiles ?? []) : [],
+      }).length ||
       hasLegacySkillsLock(scope, { cwd, home })
     ) {
-      const swept = sweepRetiredScope(scope, { cwd, home, dryRun: opts.dryRun, force: opts.force });
+      const swept = sweepRetiredScope(scope, {
+        cwd,
+        home,
+        env: opts.env,
+        claudeDirs: scope === "user" ? (opts.claudeDirs ?? []) : [],
+        dryRun: opts.dryRun,
+        force: opts.force,
+      });
       sweptOnly.push(...swept.removed);
     }
   }
@@ -354,6 +381,8 @@ export async function cmdUpdate(opts = {}) {
       agents: job.agents,
       cwd,
       home,
+      env: opts.env,
+      claudeDirs: job.scope === "user" ? (opts.claudeDirs ?? []) : [],
       reconcile: true,
       replaceSelection: true,
       replaceAgents: Boolean(opts.agents?.length),

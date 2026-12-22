@@ -23,6 +23,7 @@ import {
  *   skills: string[],
  *   agents: string[],
  *   surfaces: string[],
+ *   claudeProfiles?: string[],
  *   files: Record<string, string>,
  *   updatedAt: string,
  *   version: string,
@@ -70,6 +71,9 @@ export function migrateManifest(data) {
     skills,
     agents: Array.isArray(data.agents) ? data.agents : [],
     surfaces: Array.isArray(data.surfaces) ? data.surfaces : [],
+    ...(Array.isArray(data.claudeProfiles) && data.claudeProfiles.length
+      ? { claudeProfiles: [...new Set(data.claudeProfiles.map((x) => String(x).trim()).filter(Boolean))].sort() }
+      : {}),
     files: data.files && typeof data.files === "object" && !Array.isArray(data.files) ? data.files : {},
     updatedAt: data.updatedAt ?? "",
     version: data.version ?? "",
@@ -110,12 +114,14 @@ export function isCorruptManifest(m) {
 /** @param {string} file @param {Partial<Manifest>} data */
 export function writeManifest(file, data) {
   mkdirSync(dirname(file), { recursive: true });
+  const claudeProfiles = [...new Set((data.claudeProfiles ?? []).map((x) => String(x).trim()).filter(Boolean))].sort();
   const out = {
     schema: MANIFEST_SCHEMA,
     rules: canonicalizeRuleNames(data.rules ?? []).sort(),
     skills: canonicalizeSkillNames(data.skills ?? []).sort(),
     agents: [...new Set(data.agents ?? [])].sort(),
     surfaces: [...new Set(data.surfaces ?? [])].sort(),
+    ...(claudeProfiles.length ? { claudeProfiles } : {}),
     files: Object.fromEntries(Object.entries(data.files ?? {}).sort(([a], [b]) => a.localeCompare(b))),
     updatedAt: new Date().toISOString(),
     version: VERSION,
@@ -144,6 +150,9 @@ export function recordInstall(scope, patch, { cwd = process.cwd(), home = homedi
     skills: patch.replaceSkills ? [...(patch.skills ?? [])] : [...cur.skills, ...(patch.skills ?? [])],
     agents: patch.replaceAgents ? [...(patch.agents ?? [])] : [...(cur.agents ?? []), ...(patch.agents ?? [])],
     surfaces: patch.replaceSurfaces ? [...(patch.surfaces ?? [])] : [...(cur.surfaces ?? []), ...(patch.surfaces ?? [])],
+    claudeProfiles: patch.replaceClaudeProfiles
+      ? [...(patch.claudeProfiles ?? [])]
+      : [...(cur.claudeProfiles ?? []), ...(patch.claudeProfiles ?? [])],
     files: mergedFiles,
   };
   if (dryRun) return { file, ...next };
@@ -170,6 +179,7 @@ export function recordRemove(scope, names, { cwd = process.cwd(), home = homedir
     skills: nextSkills,
     agents: cur.agents ?? [],
     surfaces: nextSurfaces,
+    claudeProfiles: cur.claudeProfiles ?? [],
     files: nextFiles,
   };
   if (dryRun) return { file, ...next };

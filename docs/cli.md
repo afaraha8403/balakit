@@ -48,6 +48,7 @@ balakit init -y
 | --- | --- | --- |
 | `--scope project\|user` | `project` | This repo vs this machine |
 | `--agents <ids\|all>` | recorded, else detect | Tools to install for. Each tool gets only its own files (below) |
+| `--claude-dir <path>` | auto-discovered | Extra Claude Code profile directory for user scope (repeatable). BalaKit also auto-discovers `CLAUDE_CONFIG_DIR`, `~/.claude-profiles/*`, and `~/.claude-*`, and persists discovered profiles in `~/.balakit/installed.json` |
 | `--rules-only` | off | `init`: standing rules only, no default skills |
 | `--force` | off | Replace rule files or skill directories you changed. Your copy is saved as `<path>.bak` |
 | `--fix` | off | `doctor`: reconcile and repair missing, stale, or broken files across active scopes |

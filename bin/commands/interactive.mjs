@@ -185,6 +185,7 @@ export async function cmdInteractive(opts = {}) {
     skillNames,
     allRules,
     agents: agentIds,
+    claudeDirs: opts.claudeDirs,
     scope,
     replaceAgents: true,
     replaceSelection: true,

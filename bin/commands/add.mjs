@@ -45,6 +45,7 @@ export async function cmdAdd(opts) {
     skillNames,
     allRules,
     agents: opts.agents,
+    claudeDirs: opts.claudeDirs,
     reconcile: true,
     scope: opts.scope,
     replaceAgents: opts.replaceAgents,

@@ -81,8 +81,8 @@ Prefer `npx balakit add dissect` so the kit manifest stays in sync.
 | | Project (`--scope project`) | User (`--scope user`) |
 | --- | --- | --- |
 | Manifest | `.balakit/installed.json` | `~/.balakit/installed.json` |
-| Standing | Single-injection: `AGENTS.md` / `CLAUDE.md` managed blocks; Cursor-only writes `.cursor/rules/*.mdc`, while Cursor + `AGENTS.md` writes only glob-scoped `.mdc` | `~/.cursor/rules/*.mdc`; `~/.claude/CLAUDE.md`; `~/.codex/AGENTS.md`; `~/.config/opencode/AGENTS.md`; `~/.copilot/copilot-instructions.md`; `~/.gemini/GEMINI.md` |
-| Skills | Canonical `.agents/skills/<name>` + per-agent symlinks (`.cursor/skills`, `.claude/skills`, `.github/skills`, …) | Canonical `~/.agents/skills/<name>` + per-agent symlinks (`~/.claude/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`, …) |
+| Standing | Single-injection: `AGENTS.md` / `CLAUDE.md` managed blocks; Cursor-only writes `.cursor/rules/*.mdc`, while Cursor + `AGENTS.md` writes only glob-scoped `.mdc` | `~/.cursor/rules/*.mdc`; `~/.claude/CLAUDE.md` (+ extra Claude profiles); `~/.codex/AGENTS.md`; `~/.config/opencode/AGENTS.md`; `~/.copilot/copilot-instructions.md`; `~/.gemini/GEMINI.md` |
+| Skills | Canonical `.agents/skills/<name>` + per-agent symlinks (`.cursor/skills`, `.claude/skills`, `.github/skills`, …) | Canonical `~/.agents/skills/<name>` + per-agent symlinks (`~/.claude/skills` + extra Claude profiles, `~/.copilot/skills`, `~/.config/opencode/skills`, …) |
 | Plugins | not copied | opt-in with `--cursor-plugins` (or the wizard question): every folder under `plugins/` → `~/.cursor/plugins/local/`. `remove --cursor-plugins` deletes them |
 
 `add` **reconciles** with the matching manifest so later adds never shrink the managed block.

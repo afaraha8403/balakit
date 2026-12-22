@@ -25,6 +25,8 @@ Usage:
 Options:
   --scope project|user   Install to this repo (default) or this machine
   --agents <ids|all>     Target tools (default: detect + confirm in wizard)
+  --claude-dir <path>    Extra Claude Code profile dir (repeatable; auto-discovers
+                         CLAUDE_CONFIG_DIR, ~/.claude-profiles/*, ~/.claude-*)
   --rules-only           Init: standing rules only (skip default skills)
   --fix                  Doctor: automatically repair drift, links, and retired leftovers
   --force                Replace rule/skill files you changed (keeps a .bak copy)
@@ -48,6 +50,7 @@ Available rules: ${rules.map((r) => r.name).join(", ")}
 
 const COMMON = `  --scope project|user   This repo (default) or every project on this machine
   --agents <ids|all>     Tools to install for, comma-separated (see \`${CMD} list\`)
+  --claude-dir <path>    Extra Claude Code profile dir (repeatable; user scope)
   --dry-run              Show every file that would be written; write nothing
   -y, --yes              Accept the shown plan without asking`;
 
@@ -169,6 +172,7 @@ export function parseArgv(argv) {
     command: null,
     names: [],
     agents: undefined,
+    claudeDirs: [],
     dryRun: false,
     yes: false,
     scope: undefined,
@@ -242,6 +246,12 @@ export function parseArgv(argv) {
     } else if (a === "--agents") {
       const v = next();
       args.agents = v === "all" ? [...AGENT_IDS] : csv(v);
+    } else if (a === "--claude-dir") {
+      const v = next();
+      if (!v || !v.trim()) {
+        throw new Error("--claude-dir requires a path");
+      }
+      args.claudeDirs.push(...csv(v));
     } else if (a.startsWith("-")) {
       throw new Error(`Unknown option: ${a}`);
     } else if (!args.command && commands.has(a)) {

@@ -145,7 +145,13 @@ export async function cmdRemove(opts) {
   }
 
   if (userRules.length) {
-    const r = removeUserRules(userRules, remainingUser, { dryRun: opts.dryRun, guard: globGuard });
+    const r = removeUserRules(userRules, remainingUser, {
+      home,
+      claudeDirs: opts.claudeDirs ?? [],
+      savedClaudeDirs: glob.claudeProfiles ?? [],
+      dryRun: opts.dryRun,
+      guard: globGuard,
+    });
     if (r.removed.length) p.note(r.removed.join("\n"), opts.dryRun ? "Would remove" : "Removed");
     if (r.written.length) p.note(r.written.join("\n"), opts.dryRun ? "Would rewrite" : "Rewrote");
     if (r.kept.length) p.note(`${r.kept.join("\n")}\n(you changed these, so they stay)`, "Kept");
@@ -154,7 +160,15 @@ export async function cmdRemove(opts) {
 
   if (skillNames.length) {
     const skillGuard = scope === "user" ? globGuard : projGuard;
-    const res = removeSkills(skillNames, { scope, cwd, home, dryRun: opts.dryRun, guard: skillGuard });
+    const res = removeSkills(skillNames, {
+      scope,
+      cwd,
+      home,
+      claudeDirs: scope === "user" ? (opts.claudeDirs ?? []) : [],
+      savedClaudeDirs: scope === "user" ? (glob.claudeProfiles ?? []) : [],
+      dryRun: opts.dryRun,
+      guard: skillGuard,
+    });
     if (res.removed.length) p.note(res.removed.join("\n"), opts.dryRun ? "Would remove skills" : "Removed skills");
     if (res.kept.length) p.note(`${res.kept.join("\n")}\n(you customized these, so they stay — pass --force to delete)`, "Kept");
     if (res.notes.length) p.note(res.notes.join("\n"), "Notes");

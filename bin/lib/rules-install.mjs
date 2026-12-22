@@ -25,20 +25,79 @@ import { PERSONAL_RULES, RETIRED_RULES } from "./pkg.mjs";
 import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, rel } from "./render.mjs";
 import { renderClaudeRule, renderCopilotInstructions } from "./rule-adapters.mjs";
 import { getCapability } from "./agents.mjs";
+import { resolveClaudeConfigDirs } from "./claude-profiles.mjs";
+
+const KIT_ALWAYS_RULE_SIGNATURES = Object.freeze({
+  base: /# Base Rules[\s\S]{0,400}The Meta-Principle/,
+  testing: /# Testing[\s\S]{0,400}Every test must earn its place/,
+  comments: /# Comments & Documentation[\s\S]{0,400}Default to zero comments/,
+});
 
 /**
  * User-scope standing instruction files as `[agentIds, absPath, displayKey]`.
  * Agents that read the same file share one entry, so dropping one agent never
- * prunes the block another agent still needs.
+ * prunes the block another agent still needs. Claude Code fans out across
+ * `~/.claude` plus any extra `CLAUDE_CONFIG_DIR` / `~/.claude-profiles/*` /
+ * persisted profiles.
+ * @param {string} [home]
+ * @param {{ env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [opts]
  */
-export function userBlockTargets(home = homedir()) {
+export function userBlockTargets(home = homedir(), { env, claudeDirs = [], savedClaudeDirs = [] } = {}) {
+  const claudeTargets = resolveClaudeConfigDirs({
+    home,
+    env,
+    extraDirs: claudeDirs,
+    savedDirs: savedClaudeDirs,
+  }).map((p) => [["claude-code"], join(p.abs, "CLAUDE.md"), `${p.display}/CLAUDE.md`]);
+
   return [
-    [["claude-code"], join(home, ".claude", "CLAUDE.md"), "~/.claude/CLAUDE.md"],
+    ...claudeTargets,
     [["codex"], join(home, ".codex", "AGENTS.md"), "~/.codex/AGENTS.md"],
     [["opencode"], join(home, ".config", "opencode", "AGENTS.md"), "~/.config/opencode/AGENTS.md"],
     [["copilot"], join(home, ".copilot", "copilot-instructions.md"), "~/.copilot/copilot-instructions.md"],
     [["gemini-cli", "antigravity"], join(home, ".gemini", "GEMINI.md"), "~/.gemini/GEMINI.md"],
   ];
+}
+
+/**
+ * Find stale kit always-on or retired rule files under `<claudeProfile>/rules/*.md`
+ * that duplicate standing rules already loaded from `<claudeProfile>/CLAUDE.md`.
+ * Only files matching known BalaKit rule signatures (or retired rule names) are returned.
+ * @param {string} [home]
+ * @param {{ env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [opts]
+ * @returns {Array<{ abs: string, key: string, name: string }>}
+ */
+export function findDuplicateUserClaudeRules(home = homedir(), { env, claudeDirs = [], savedClaudeDirs = [] } = {}) {
+  const out = [];
+  const profiles = resolveClaudeConfigDirs({
+    home,
+    env,
+    extraDirs: claudeDirs,
+    savedDirs: savedClaudeDirs,
+  });
+  for (const p of profiles) {
+    if (!hasManagedBlock(join(p.abs, "CLAUDE.md"))) continue;
+    const rulesDir = join(p.abs, "rules");
+    if (!existsSync(rulesDir)) continue;
+    for (const [name, sig] of Object.entries(KIT_ALWAYS_RULE_SIGNATURES)) {
+      const abs = join(rulesDir, `${name}.md`);
+      if (!existsSync(abs)) continue;
+      try {
+        if (!statSync(abs).isFile()) continue;
+        const txt = readFileSync(abs, "utf8");
+        if (sig.test(txt)) out.push({ abs, key: `${p.display}/rules/${name}.md`, name });
+      } catch {}
+    }
+    for (const retired of RETIRED_RULES) {
+      if (retired === "mental") continue;
+      const abs = join(rulesDir, `${retired}.md`);
+      if (!existsSync(abs)) continue;
+      try {
+        if (statSync(abs).isFile()) out.push({ abs, key: `${p.display}/rules/${retired}.md`, name: retired });
+      } catch {}
+    }
+  }
+  return out;
 }
 
 /**
@@ -219,6 +278,9 @@ export function resolveRuleTargets({
   agents,
   cwd = process.cwd(),
   home = homedir(),
+  env,
+  claudeDirs = [],
+  savedClaudeDirs = [],
   surfaces = [],
   pruneUnselected = false,
 }) {
@@ -247,7 +309,7 @@ export function resolveRuleTargets({
   let staleCursor = null;
 
   if (scope === "user") {
-    for (const [ids, abs, key] of userBlockTargets(home)) {
+    for (const [ids, abs, key] of userBlockTargets(home, { env, claudeDirs, savedClaudeDirs })) {
       addBlock(abs, key, ids.filter(has));
     }
     const hadCursor = surfaces.some((x) => x.startsWith("~/.cursor/rules"));
@@ -293,6 +355,9 @@ export function pruneStaleRuleArtifacts({
   targets,
   cwd = process.cwd(),
   home = homedir(),
+  env,
+  claudeDirs = [],
+  savedClaudeDirs = [],
   guard = freshGuard(),
   dryRun = false,
 }) {
@@ -369,6 +434,14 @@ export function pruneStaleRuleArtifacts({
     }
   }
 
+  if (scope === "user") {
+    for (const dup of findDuplicateUserClaudeRules(home, { env, claudeDirs, savedClaudeDirs })) {
+      if (!dryRun) unlinkSync(dup.abs);
+      removed.push(dup.key);
+      droppedFiles.push(dup.key);
+    }
+  }
+
   return { removed, droppedFiles };
 }
 
@@ -383,7 +456,16 @@ export function pruneStaleRuleArtifacts({
 export function installRules(
   rules,
   targets,
-  { cwd = process.cwd(), home = homedir(), dryRun = false, guard = freshGuard(), pruneStale = true } = {},
+  {
+    cwd = process.cwd(),
+    home = homedir(),
+    env,
+    claudeDirs = [],
+    savedClaudeDirs = [],
+    dryRun = false,
+    guard = freshGuard(),
+    pruneStale = true,
+  } = {},
 ) {
   const out = { written: [], removed: [], kept: [], notes: [], surfaces: [], files: {}, droppedFiles: [] };
   if (!rules.length) return out;
@@ -413,7 +495,18 @@ export function installRules(
   for (const r of rules.filter((x) => !x.always)) writeScopedTwins(r, { cwd, agents, dryRun, guard, out });
 
   if (pruneStale) {
-    const pruned = pruneStaleRuleArtifacts({ scope: targets.scope, activeRules: rules, targets, cwd, home, guard, dryRun });
+    const pruned = pruneStaleRuleArtifacts({
+      scope: targets.scope,
+      activeRules: rules,
+      targets,
+      cwd,
+      home,
+      env,
+      claudeDirs,
+      savedClaudeDirs,
+      guard,
+      dryRun,
+    });
     out.removed.push(...pruned.removed);
     out.droppedFiles.push(...pruned.droppedFiles);
   }
@@ -449,10 +542,29 @@ export function installTeamRules(
  */
 export function installPersonalRules(
   rules,
-  { home = homedir(), dryRun = false, agents, guard = freshGuard(), surfaces = [], pruneUnselected = false } = {},
+  {
+    home = homedir(),
+    env,
+    claudeDirs = [],
+    savedClaudeDirs = [],
+    dryRun = false,
+    agents,
+    guard = freshGuard(),
+    surfaces = [],
+    pruneUnselected = false,
+  } = {},
 ) {
-  const targets = resolveRuleTargets({ scope: "user", agents, home, surfaces, pruneUnselected });
-  return installRules(rules, targets, { home, dryRun, guard });
+  const targets = resolveRuleTargets({
+    scope: "user",
+    agents,
+    home,
+    env,
+    claudeDirs,
+    savedClaudeDirs,
+    surfaces,
+    pruneUnselected,
+  });
+  return installRules(rules, targets, { home, env, claudeDirs, savedClaudeDirs, dryRun, guard });
 }
 
 /** Alias used by `--scope user`. */
@@ -508,11 +620,15 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
 /**
  * Remove user-wide rules from home config. Files the user changed stay.
  */
-export function removePersonalRules(toRemove, remaining, { home = homedir(), dryRun = false, guard = freshGuard() } = {}) {
+export function removePersonalRules(
+  toRemove,
+  remaining,
+  { home = homedir(), env, claudeDirs = [], savedClaudeDirs = [], dryRun = false, guard = freshGuard() } = {},
+) {
   const removed = [];
   const written = [];
   const kept = [];
-  const targets = userBlockTargets(home).map(([, abs]) => abs);
+  const targets = userBlockTargets(home, { env, claudeDirs, savedClaudeDirs }).map(([, abs]) => abs);
 
   if (remaining.length) {
     const block = renderRulesBlock(remaining, {

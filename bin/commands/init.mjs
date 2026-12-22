@@ -48,6 +48,7 @@ export async function cmdInit(opts = {}) {
     skillNames,
     allRules,
     agents: opts.agents,
+    claudeDirs: opts.claudeDirs,
     scope: opts.scope,
     replaceAgents: Boolean(opts.agents?.length),
     replaceSelection: true,

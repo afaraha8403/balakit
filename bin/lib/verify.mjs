@@ -10,10 +10,16 @@ import { homedir } from "node:os";
 import { BEGIN, END, CMD, RETIRED_RULES, RETIRED_SKILLS, RETIRED_PLUGINS } from "./pkg.mjs";
 import { loadRules } from "./catalog.mjs";
 import { renderRulesBlock } from "./render.mjs";
-import { rulesByNames, sha256, userBlockTargets, resolveRuleTargets } from "./rules-install.mjs";
+import {
+  rulesByNames,
+  sha256,
+  userBlockTargets,
+  resolveRuleTargets,
+  findDuplicateUserClaudeRules,
+} from "./rules-install.mjs";
 import { readManifest, projectManifestPath, globalManifestPath, isCorruptManifest, emptyManifest } from "./manifest.mjs";
 import {
-  allSkillLinkDirs,
+  allSkillLinkTargets,
   missingSkillLinksForAgents,
   treeSha256,
   hasLegacySkillsLock,
@@ -64,7 +70,9 @@ function isDanglingLink(p) {
 function skillHealthy(root, scope, name, agentIds, where) {
   const canonicalOk = existsSync(join(root, ".agents", "skills", name, "SKILL.md"));
   if (!canonicalOk) {
-    const anyFallback = allSkillLinkDirs(scope).some((d) => existsSync(join(root, d, name, "SKILL.md")));
+    const anyFallback = allSkillLinkTargets(scope, where).some((t) =>
+      existsSync(join(t.abs, name, "SKILL.md")),
+    );
     if (!anyFallback) return false;
   }
   if (agentIds?.length) {
@@ -79,21 +87,23 @@ function skillHealthy(root, scope, name, agentIds, where) {
  * `names` is omitted).
  * @param {string[]|null} names
  * @param {"project"|"user"} scope
- * @param {{ cwd?: string, home?: string }} [where]
+ * @param {{ cwd?: string, home?: string, env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [where]
  * @returns {string[]} Links removed.
  */
-export function pruneDanglingSkillLinks(names, scope, { cwd = process.cwd(), home = homedir() } = {}) {
-  const root = scope === "user" ? home : cwd;
+export function pruneDanglingSkillLinks(
+  names,
+  scope,
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
+) {
   const removed = [];
-  for (const dir of allSkillLinkDirs(scope)) {
-    const abs = join(root, dir);
-    if (!existsSync(abs)) continue;
-    const candidates = names?.length ? names : readdirSync(abs);
+  for (const target of allSkillLinkTargets(scope, { cwd, home, env, claudeDirs, savedClaudeDirs })) {
+    if (!existsSync(target.abs)) continue;
+    const candidates = names?.length ? names : readdirSync(target.abs);
     for (const name of candidates) {
-      const link = join(abs, name);
+      const link = join(target.abs, name);
       if (isDanglingLink(link)) {
         rmSync(link, { force: true });
-        removed.push(`${scope === "user" ? "~/" : ""}${dir}/${name}`);
+        removed.push(`${target.key}/${name}`);
       }
     }
   }
@@ -104,17 +114,24 @@ export function pruneDanglingSkillLinks(names, scope, { cwd = process.cwd(), hom
  * Scan disk for retired kit skills, rules, or plugins that survived an earlier
  * version or manual edit.
  */
-export function findRetiredArtifacts(scope, { cwd = process.cwd(), home = homedir() } = {}) {
+export function findRetiredArtifacts(
+  scope,
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
+) {
   const root = scope === "user" ? home : cwd;
   const prefix = scope === "user" ? "~/" : "";
   const retired = [];
+  const skillTargets = [
+    { abs: join(root, ".agents", "skills"), key: `${prefix}.agents/skills` },
+    ...allSkillLinkTargets(scope, { cwd, home, env, claudeDirs, savedClaudeDirs }),
+  ];
 
   for (const skill of RETIRED_SKILLS) {
     if (skill === "mental") continue;
-    for (const dir of [".agents/skills", ...allSkillLinkDirs(scope)]) {
-      const target = join(root, dir, skill);
+    for (const t of skillTargets) {
+      const target = join(t.abs, skill);
       if (existsSync(target) || isDanglingLink(target)) {
-        retired.push(`${prefix}${dir}/${skill}`);
+        retired.push(`${t.key}/${skill}`);
       }
     }
   }
@@ -153,7 +170,10 @@ export function findRetiredArtifacts(scope, { cwd = process.cwd(), home = homedi
  * @param {{ cwd?: string, home?: string }} [where]
  * @returns {ScopeReport}
  */
-export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {}) {
+export function verifyScope(
+  scope,
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [] } = {},
+) {
   if (scope === "project" && resolve(cwd) === resolve(home)) {
     return {
       scope,
@@ -177,10 +197,12 @@ export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {
     issue(`${label} manifest is corrupt (${prefix}.balakit/installed.json) — fix or delete it, then run \`npx ${CMD}@latest doctor --fix\`.`);
   }
 
+  const savedClaudeDirs = manifest.claudeProfiles ?? [];
+  const claudeOpts = { env, claudeDirs, savedClaudeDirs };
   const ruleNames = manifest.rules.filter((n) => n !== "mental");
   const allBlockCandidates =
     scope === "user"
-      ? userBlockTargets(home).map(([, abs, key]) => [key, abs])
+      ? userBlockTargets(home, claudeOpts).map(([, abs, key]) => [key, abs])
       : [
           ["AGENTS.md", join(cwd, "AGENTS.md")],
           ["CLAUDE.md", join(cwd, "CLAUDE.md")],
@@ -200,18 +222,31 @@ export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {
       agents: manifest.agents.length ? manifest.agents : undefined,
       cwd,
       home,
+      ...claudeOpts,
       surfaces: manifest.surfaces,
     });
-    const expectedBlockEntries = manifest.surfaces.length
-      ? allBlockCandidates.filter(([key]) => manifest.surfaces.includes(key))
-      : resolvedTargets.blocks.map((b) => [b.key, b.abs]);
+    const expectedBlockMap = new Map();
+    if (manifest.surfaces.length) {
+      for (const [key, abs] of allBlockCandidates) {
+        if (manifest.surfaces.includes(key)) expectedBlockMap.set(key, abs);
+      }
+    }
+    // Also check any newly discovered Claude Code profiles when claude-code is active.
+    if (scope === "user" && (!manifest.agents.length || manifest.agents.includes("claude-code"))) {
+      for (const b of resolvedTargets.blocks) {
+        if (b.tools.includes("claude-code")) expectedBlockMap.set(b.key, b.abs);
+      }
+    }
+    if (!expectedBlockMap.size) {
+      for (const b of resolvedTargets.blocks) expectedBlockMap.set(b.key, b.abs);
+    }
 
     const expectedText = renderRulesBlock(rulesByNames(loadRules(), ruleNames), {
       consumer: true,
       scopedPointer: (r) => `${prefix}.balakit/rules/${r.name}.md`,
     });
 
-    for (const [shown, abs] of expectedBlockEntries) {
+    for (const [shown, abs] of expectedBlockMap.entries()) {
       const b = managedBlockOf(abs);
       if (b === null) {
         issue(`${shown} has no balakit block, but the manifest lists rules (${ruleNames.join(", ")}).`);
@@ -236,7 +271,7 @@ export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {
 
   const present = [];
   const missing = [];
-  const where = { cwd, home };
+  const where = { cwd, home, ...claudeOpts };
   for (const name of manifest.skills.filter((s) => s !== "mental")) {
     (skillHealthy(root, scope, name, manifest.agents, where) ? present : missing).push(name);
   }
@@ -247,11 +282,10 @@ export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {
   }
 
   const brokenLinks = [];
-  for (const dir of allSkillLinkDirs(scope)) {
-    const abs = join(root, dir);
-    if (!existsSync(abs)) continue;
-    for (const entry of readdirSync(abs)) {
-      if (isDanglingLink(join(abs, entry))) brokenLinks.push(`${prefix}${dir}/${entry}`);
+  for (const target of allSkillLinkTargets(scope, where)) {
+    if (!existsSync(target.abs)) continue;
+    for (const entry of readdirSync(target.abs)) {
+      if (isDanglingLink(join(target.abs, entry))) brokenLinks.push(`${target.key}/${entry}`);
     }
   }
   if (brokenLinks.length) {
@@ -263,6 +297,15 @@ export function verifyScope(scope, { cwd = process.cwd(), home = homedir() } = {
     issue(
       `Retired kit artifact(s) still on disk: ${retiredOnDisk.join(", ")}. Run \`npx ${CMD}@latest doctor --fix\` or \`update\` to prune them.`,
     );
+  }
+
+  if (scope === "user") {
+    const dupClaudeRules = findDuplicateUserClaudeRules(home, claudeOpts);
+    if (dupClaudeRules.length) {
+      warn(
+        `Duplicate BalaKit rule file(s) under Claude rules/ alongside CLAUDE.md: ${dupClaudeRules.map((d) => d.key).join(", ")}. Run \`npx ${CMD}@latest doctor --fix\` to remove duplicates.`,
+      );
+    }
   }
 
   if (hasLegacySkillsLock(scope, where)) {

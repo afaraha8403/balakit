@@ -25,6 +25,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { SKILLS_DIR, NAME, RETIRED_SKILLS } from "./pkg.mjs";
 import { getCapability } from "./agents.mjs";
+import { resolveClaudeConfigDirs } from "./claude-profiles.mjs";
 
 /**
  * Verified per-agent skill destinations (relative to `cwd` for project scope,
@@ -137,29 +138,66 @@ export function allSkillLinkDirs(scope) {
 }
 
 /**
+ * Return all per-agent skill link targets (`{ abs, key }`) for `scope`,
+ * including any non-default user Claude Code profiles.
+ * @param {"project"|"user"} scope
+ * @param {{ cwd?: string, home?: string, env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [where]
+ * @returns {Array<{ abs: string, key: string }>}
+ */
+export function allSkillLinkTargets(
+  scope,
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
+) {
+  const installScope = scope === "user" ? "user" : "project";
+  const root = installScope === "user" ? home : cwd;
+  const prefix = installScope === "user" ? "~/" : "";
+  const seen = new Set();
+  const out = [];
+  const add = (abs, key) => {
+    const norm = process.platform === "win32" ? resolve(abs).toLowerCase() : resolve(abs);
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    out.push({ abs: resolve(abs), key });
+  };
+  for (const relDir of ALL_SKILL_LINK_DIRS[installScope]) {
+    add(join(root, relDir), `${prefix}${relDir}`);
+  }
+  if (installScope === "user") {
+    for (const p of resolveClaudeConfigDirs({ home, env, extraDirs: claudeDirs, savedDirs: savedClaudeDirs })) {
+      add(join(p.abs, "skills"), `${p.display}/skills`);
+    }
+  }
+  return out;
+}
+
+/**
  * List expected agent skill links that are missing or dangling for the active
  * `agentIds` in `scope`.
  * @param {string[]} skillNames
  * @param {string[]} agentIds
  * @param {"project"|"user"} scope
- * @param {{ cwd?: string, home?: string }} [where]
+ * @param {{ cwd?: string, home?: string, env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [where]
  */
 export function missingSkillLinksForAgents(
   skillNames,
   agentIds,
   scope,
-  { cwd = process.cwd(), home = homedir() } = {},
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
 ) {
   if (!skillNames?.length || !agentIds?.length) return [];
   const installScope = scope === "user" ? "user" : "project";
-  const root = installScope === "user" ? home : cwd;
-  const prefix = installScope === "user" ? "~/" : "";
-  const { linkDirs } = resolveSkillDestinations(agentIds, installScope);
+  const { linkTargets } = resolveSkillDestinations(agentIds, installScope, {
+    cwd,
+    home,
+    env,
+    claudeDirs,
+    savedClaudeDirs,
+  });
   const missing = [];
-  for (const relDir of linkDirs) {
+  for (const target of linkTargets) {
     for (const name of skillNames) {
-      if (!existsSync(join(root, relDir, name, "SKILL.md"))) {
-        missing.push(`${prefix}${relDir}/${name}`);
+      if (!existsSync(join(target.abs, name, "SKILL.md"))) {
+        missing.push(`${target.key}/${name}`);
       }
     }
   }
@@ -199,14 +237,34 @@ export function skillHashKey(scope, name) {
 
 /**
  * Resolve agent ids to unique verified skill target ids + link directories.
+ * User-scope `claude-code` fans out across default `~/.claude` plus any
+ * discovered, env, CLI, or persisted Claude profiles.
  * @param {string[]} agentIds
  * @param {"project"|"user"} scope
+ * @param {{ cwd?: string, home?: string, env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [where]
  */
-export function resolveSkillDestinations(agentIds, scope) {
+export function resolveSkillDestinations(
+  agentIds,
+  scope,
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
+) {
+  const installScope = scope === "user" ? "user" : "project";
+  const root = installScope === "user" ? home : cwd;
+  const prefix = installScope === "user" ? "~/" : "";
   const targetIds = [];
   const skippedUnverified = [];
   const skippedUnsupported = [];
   const linkDirs = new Set();
+  const seenTargets = new Set();
+  const linkTargets = [];
+
+  const addTarget = (abs, key, relDir = null) => {
+    const norm = process.platform === "win32" ? resolve(abs).toLowerCase() : resolve(abs);
+    if (seenTargets.has(norm)) return;
+    seenTargets.add(norm);
+    linkTargets.push({ abs: resolve(abs), key });
+    if (relDir) linkDirs.add(relDir);
+  };
 
   for (const id of agentIds) {
     const cap = getCapability(id);
@@ -221,13 +279,22 @@ export function resolveSkillDestinations(agentIds, scope) {
       continue;
     }
     if (!targetIds.includes(sid)) targetIds.push(sid);
-    const dir = spec[scope === "user" ? "user" : "project"];
-    if (dir && dir !== ".agents/skills") linkDirs.add(dir);
+    if (sid === "claude-code" && installScope === "user") {
+      for (const p of resolveClaudeConfigDirs({ home, env, extraDirs: claudeDirs, savedDirs: savedClaudeDirs })) {
+        addTarget(join(p.abs, "skills"), `${p.display}/skills`, p.isDefault ? ".claude/skills" : null);
+      }
+      continue;
+    }
+    const dir = spec[installScope];
+    if (dir && dir !== ".agents/skills") {
+      addTarget(join(root, dir), `${prefix}${dir}`, dir);
+    }
   }
 
   return {
     targetIds,
     linkDirs: [...linkDirs].sort(),
+    linkTargets: linkTargets.sort((a, b) => a.key.localeCompare(b.key)),
     skippedUnverified,
     skippedUnsupported,
   };
@@ -275,6 +342,9 @@ export function installSkills(
     scope = "project",
     cwd = process.cwd(),
     home = homedir(),
+    env,
+    claudeDirs = [],
+    savedClaudeDirs = [],
     dryRun = false,
     guard = { files: {}, legacy: false, force: false },
     srcRoot = SKILLS_DIR,
@@ -283,9 +353,10 @@ export function installSkills(
   const installScope = scope === "user" ? "user" : "project";
   const root = installScope === "user" ? home : cwd;
   const prefix = installScope === "user" ? "~/" : "";
-  const { targetIds, linkDirs, skippedUnverified, skippedUnsupported } = resolveSkillDestinations(
+  const { targetIds, linkTargets, skippedUnverified, skippedUnsupported } = resolveSkillDestinations(
     agentIds,
     installScope,
+    { cwd, home, env, claudeDirs, savedClaudeDirs },
   );
 
   if (!skillNames.length) {
@@ -366,15 +437,27 @@ export function installSkills(
       if (!written.some((w) => w.startsWith(key))) written.push(key);
     }
 
-    for (const relDir of linkDirs) {
-      const destDir = join(root, relDir);
+    for (const target of linkTargets) {
+      const destDir = target.abs;
       const link = join(destDir, name);
-      const linkKey = `${prefix}${relDir}/${name}`;
+      const linkKey = `${target.key}/${name}`;
       const relTarget = relative(destDir, dest);
-      surfaces.push(`${prefix}${relDir}`);
+      const linkArg = process.platform === "win32" ? resolve(dest) : relTarget;
+      surfaces.push(target.key);
 
       if (existsSync(link) || isSymlink(link)) {
-        if (isSymlink(link) && !isDanglingSymlink(link) && readlinkSync(link) === relTarget) {
+        let alreadyLinked = false;
+        if (isSymlink(link) && !isDanglingSymlink(link)) {
+          try {
+            const actual = resolve(dirname(link), readlinkSync(link));
+            const expected = resolve(dest);
+            alreadyLinked =
+              process.platform === "win32"
+                ? actual.toLowerCase() === expected.toLowerCase()
+                : actual === expected;
+          } catch {}
+        }
+        if (alreadyLinked) {
           written.push(linkKey);
           continue;
         }
@@ -395,14 +478,14 @@ export function installSkills(
         rmSync(link, { recursive: true, force: true });
       }
       try {
-        symlinkSync(relTarget, link, "junction");
+        symlinkSync(linkArg, link, "junction");
         written.push(linkKey);
       } catch {
         try {
           cpSync(dest, link, { recursive: true });
           files[linkKey] = hashSkillTree(link);
           written.push(linkKey);
-          notes.push(`Copied ${name} into ${prefix}${relDir} (symlink unavailable).`);
+          notes.push(`Copied ${name} into ${target.key} (symlink unavailable).`);
         } catch (err) {
           notes.push(`Failed skill link for ${name} at ${linkKey}: ${err.message}`);
         }
@@ -451,17 +534,20 @@ export function removeSkills(
     scope = "project",
     cwd = process.cwd(),
     home = homedir(),
+    env,
+    claudeDirs = [],
+    savedClaudeDirs = [],
     dryRun = false,
     guard = { files: {}, legacy: true, force: false },
   } = {},
 ) {
   const installScope = scope === "user" ? "user" : "project";
   const root = installScope === "user" ? home : cwd;
-  const prefix = installScope === "user" ? "~/" : "";
   const removed = [];
   const kept = [];
   const notes = [];
   const droppedKeys = [];
+  const linkTargets = allSkillLinkTargets(installScope, { cwd, home, env, claudeDirs, savedClaudeDirs });
 
   for (const name of skillNames) {
     const canonical = join(root, ".agents", "skills", name);
@@ -469,9 +555,9 @@ export function removeSkills(
 
     const isRetired = RETIRED_SKILLS.includes(name);
 
-    for (const relDir of ALL_SKILL_LINK_DIRS[installScope]) {
-      const link = join(root, relDir, name);
-      const linkKey = `${prefix}${relDir}/${name}`;
+    for (const target of linkTargets) {
+      const link = join(target.abs, name);
+      const linkKey = `${target.key}/${name}`;
       if (!existsSync(link) && !isSymlink(link)) continue;
       if (
         isKitSkillLink(link, canonical, { recordedCopyHash: guard.files[linkKey] }) ||
@@ -522,22 +608,27 @@ export function pruneDroppedAgentSkillLinks(
   activeSkillNames,
   activeAgentIds,
   scope,
-  { cwd = process.cwd(), home = homedir(), dryRun = false, files = {} } = {},
+  { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [], dryRun = false, files = {} } = {},
 ) {
   const installScope = scope === "user" ? "user" : "project";
   const root = installScope === "user" ? home : cwd;
-  const prefix = installScope === "user" ? "~/" : "";
-  const { linkDirs } = resolveSkillDestinations(activeAgentIds, installScope);
-  const keepDirs = new Set(linkDirs);
+  const { linkTargets } = resolveSkillDestinations(activeAgentIds, installScope, {
+    cwd,
+    home,
+    env,
+    claudeDirs,
+    savedClaudeDirs,
+  });
+  const keepKeys = new Set(linkTargets.map((t) => t.key));
   const removed = [];
   const droppedKeys = [];
 
-  for (const relDir of ALL_SKILL_LINK_DIRS[installScope]) {
-    if (keepDirs.has(relDir)) continue;
+  for (const target of allSkillLinkTargets(installScope, { cwd, home, env, claudeDirs, savedClaudeDirs })) {
+    if (keepKeys.has(target.key)) continue;
     for (const name of activeSkillNames) {
       const canonical = join(root, ".agents", "skills", name);
-      const link = join(root, relDir, name);
-      const linkKey = `${prefix}${relDir}/${name}`;
+      const link = join(target.abs, name);
+      const linkKey = `${target.key}/${name}`;
       if (!existsSync(link) && !isSymlink(link)) continue;
       if (isKitSkillLink(link, canonical, { recordedCopyHash: files[linkKey] })) {
         if (!dryRun) rmSync(link, { recursive: true, force: true });

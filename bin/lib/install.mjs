@@ -31,6 +31,7 @@ import { recordInstall, readManifest, projectManifestPath, globalManifestPath, g
 import { copyCursorLocalPlugins, listCursorLocalPlugins, pruneRetiredCursorPlugins } from "./cursor-native.mjs";
 import { pruneDanglingSkillLinks } from "./verify.mjs";
 import { installUserHarnessConfigs } from "./mcp.mjs";
+import { resolveClaudeConfigDirs, extraClaudeProfileDisplays } from "./claude-profiles.mjs";
 
 /** @typedef {"project"|"user"} InstallScope */
 
@@ -107,6 +108,8 @@ export function buildInstallPlan({
   agents,
   cwd = process.cwd(),
   home,
+  env,
+  claudeDirs = [],
   scope = "project",
   reconcile = true,
   replaceAgents = false,
@@ -118,6 +121,12 @@ export function buildInstallPlan({
   const manifest = readManifest(
     installScope === "user" ? globalManifestPath(userHome) : projectManifestPath(cwd),
   );
+  const savedClaudeDirs = installScope === "user" ? (manifest.claudeProfiles ?? []) : [];
+  const claudeOpts = installScope === "user" ? { env, claudeDirs, savedClaudeDirs } : {};
+  const resolvedClaudeProfiles =
+    installScope === "user"
+      ? resolveClaudeConfigDirs({ home: userHome, env, extraDirs: claudeDirs, savedDirs: savedClaudeDirs })
+      : [];
   const { ids: agentIds, source: agentSource } = resolveAgents(agents, manifest.agents);
   let names = [...ruleNames];
   if (reconcile && !replaceSelection) names = [...new Set([...manifest.rules, ...names])];
@@ -131,6 +140,7 @@ export function buildInstallPlan({
     agents: agentIds,
     cwd,
     home: userHome,
+    ...claudeOpts,
     surfaces: manifest.surfaces,
     pruneUnselected: replaceAgents || replaceSelection,
   });
@@ -151,8 +161,12 @@ export function buildInstallPlan({
   }
   if (selection.skills.length) {
     const prefix = installScope === "user" ? "~/" : "";
-    const { linkDirs } = resolveSkillDestinations(agentIds, installScope);
-    surfaces.push(`${prefix}.agents/skills`, ...linkDirs.map((d) => `${prefix}${d}`));
+    const { linkTargets } = resolveSkillDestinations(agentIds, installScope, {
+      cwd,
+      home: userHome,
+      ...claudeOpts,
+    });
+    surfaces.push(`${prefix}.agents/skills`, ...linkTargets.map((t) => t.key));
   }
   if (installScope === "user" && (activeRules.length || selection.skills.length)) {
     if (agentIds.includes("copilot") || agentIds.includes("gemini-cli")) {
@@ -179,6 +193,9 @@ export function buildInstallPlan({
     scope: installScope,
     cwd,
     home: userHome,
+    env,
+    claudeDirs,
+    claudeProfiles: extraClaudeProfileDisplays(resolvedClaudeProfiles),
     manifest,
   };
 }
@@ -229,10 +246,16 @@ export function formatPlanReview(plan, { dryRun = false } = {}) {
   if (plan.skills.length) {
     const capable = skillsCapableAgents(plan.agentIds);
     const prefix = user ? "~/" : "";
-    const { linkDirs } = resolveSkillDestinations(plan.agentIds, plan.scope);
+    const { linkTargets } = resolveSkillDestinations(plan.agentIds, plan.scope, {
+      cwd: plan.cwd,
+      home: plan.home,
+      env: plan.env,
+      claudeDirs: plan.claudeDirs ?? [],
+      savedClaudeDirs: plan.manifest?.claudeProfiles ?? [],
+    });
     lines.push(`  ${prefix}.agents/skills/<skill>  ← canonical store for ${capable.map(label).join(", ") || "(no tool can take skills)"}`);
-    for (const d of linkDirs) {
-      lines.push(`  ${prefix}${d}/<skill>  → link to ${prefix}.agents/skills`);
+    for (const t of linkTargets) {
+      lines.push(`  ${t.key}/<skill>  → link to ${prefix}.agents/skills`);
     }
     const none = skillsUnsupportedAgents(plan.agentIds);
     if (none.length) lines.push(`  (no skills for ${none.map(label).join(", ")}: rules only)`);
@@ -266,6 +289,8 @@ export function sweepRetiredScope(
   {
     cwd = process.cwd(),
     home = homedir(),
+    env,
+    claudeDirs = [],
     dryRun = false,
     force = false,
     activeRules = [],
@@ -279,6 +304,8 @@ export function sweepRetiredScope(
   const manifestScope = installScope === "user" ? "global" : "project";
   const manifest =
     preUpgradeManifest ?? readManifest(installScope === "user" ? globalManifestPath(home) : projectManifestPath(cwd));
+  const savedClaudeDirs = installScope === "user" ? (manifest.claudeProfiles ?? []) : [];
+  const claudeOpts = installScope === "user" ? { env, claudeDirs, savedClaudeDirs } : {};
   const guard = preUpgradeGuard ?? guardFor(manifest, { force });
   const root = installScope === "user" ? home : cwd;
   const removed = [];
@@ -291,7 +318,7 @@ export function sweepRetiredScope(
     }
   }
   if (skillsToDrop.size) {
-    const res = removeSkills([...skillsToDrop], { scope: installScope, cwd, home, dryRun, guard });
+    const res = removeSkills([...skillsToDrop], { scope: installScope, cwd, home, ...claudeOpts, dryRun, guard });
     removed.push(...res.removed);
     droppedFiles.push(...res.droppedKeys);
   }
@@ -301,7 +328,7 @@ export function sweepRetiredScope(
       activeSkills.length ? activeSkills : manifest.skills,
       activeAgents,
       installScope,
-      { cwd, home, dryRun, files: manifest.files },
+      { cwd, home, ...claudeOpts, dryRun, files: manifest.files },
     );
     removed.push(...prunedLinks.removed);
     droppedFiles.push(...prunedLinks.droppedKeys);
@@ -312,6 +339,7 @@ export function sweepRetiredScope(
     agents: activeAgents ?? (manifest.agents.length ? manifest.agents : undefined),
     cwd,
     home,
+    ...claudeOpts,
     surfaces: manifest.surfaces,
     pruneUnselected: Boolean(activeAgents?.length),
   });
@@ -321,6 +349,7 @@ export function sweepRetiredScope(
     targets,
     cwd,
     home,
+    ...claudeOpts,
     guard,
     dryRun,
   });
@@ -328,7 +357,7 @@ export function sweepRetiredScope(
   droppedFiles.push(...prunedRules.droppedFiles);
 
   if (!dryRun) {
-    const dangling = pruneDanglingSkillLinks(null, installScope, { cwd, home });
+    const dangling = pruneDanglingSkillLinks(null, installScope, { cwd, home, ...claudeOpts });
     removed.push(...dangling);
     if (cleanLegacySkillsLock(root)) {
       removed.push(`${installScope === "user" ? "~/" : ""}skills-lock.json (balakit entries)`);
@@ -377,6 +406,10 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
   const where = { cwd: plan.cwd, home: userHome };
   const curManifest =
     plan.manifest ?? readManifest(scope === "user" ? globalManifestPath(userHome) : projectManifestPath(plan.cwd));
+  const claudeOpts =
+    scope === "user"
+      ? { env: plan.env, claudeDirs: plan.claudeDirs ?? [], savedClaudeDirs: curManifest.claudeProfiles ?? [] }
+      : {};
   const guard = guardFor(curManifest, { force });
   const pruneUnselected = Boolean(plan.replaceAgents || plan.replaceSelection);
 
@@ -430,6 +463,7 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
         dryRun,
         agents: agentIds,
         home: userHome,
+        ...claudeOpts,
         guard,
         surfaces: recorded,
         pruneUnselected,
@@ -453,7 +487,7 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
       return false;
     }
     if (!dryRun) {
-      const pruned = pruneDanglingSkillLinks(names, scope, where);
+      const pruned = pruneDanglingSkillLinks(names, scope, { ...where, ...claudeOpts });
       if (pruned.length) p.log.info(`Removed broken skill link(s) first: ${pruned.join(", ")}`);
     }
     const s = p.spinner();
@@ -463,6 +497,7 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
       scope,
       cwd: plan.cwd,
       home: userHome,
+      ...claudeOpts,
       dryRun,
       guard,
     });
@@ -541,6 +576,8 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
     const swept = sweepRetiredScope(scope, {
       cwd: plan.cwd,
       home: userHome,
+      env: plan.env,
+      claudeDirs: plan.claudeDirs ?? [],
       dryRun,
       force,
       activeRules: [...plan.team, ...plan.personal],
@@ -558,12 +595,26 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
   if (notes.length) p.note([...new Set(notes)].join("\n\n"), "Heads-up");
 
   if (!dryRun && !skillsFailed) {
+    const persistedClaudeProfiles =
+      scope === "user" && agentIds.includes("claude-code")
+        ? extraClaudeProfileDisplays(
+            resolveClaudeConfigDirs({
+              home: userHome,
+              env: plan.env,
+              extraDirs: plan.claudeDirs ?? [],
+              savedDirs: curManifest.claudeProfiles ?? [],
+            }),
+          )
+        : undefined;
     recordInstall(
       manifestScope,
       {
         agents: agentIds,
         replaceAgents: plan.replaceAgents,
         ...(pruneUnselected ? { surfaces: [...new Set(accumulatedSurfaces)], replaceSurfaces: true } : {}),
+        ...(persistedClaudeProfiles
+          ? { claudeProfiles: persistedClaudeProfiles, replaceClaudeProfiles: true }
+          : {}),
         dropFiles: droppedFiles,
       },
       where,

@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { resolveClaudeConfigDirs } from "./claude-profiles.mjs";
 
 /**
  * @typedef {"verified"|"delegated"|"optional"|"unsupported"|"unknown"} Confidence
@@ -51,7 +52,8 @@ export const AGENTS = [
     rulesConfidence: "verified",
     source: "https://code.claude.com/docs/en/memory",
     detect: (cwd, home) =>
-      existsSync(join(cwd, ".claude")) || existsSync(join(home, ".claude")),
+      existsSync(join(cwd, ".claude")) ||
+      resolveClaudeConfigDirs({ home }).some((p) => existsSync(p.abs)),
   },
   {
     id: "codex",

@@ -29,7 +29,19 @@ export {
   hashSkillTree,
   AGENT_SKILL_PATHS,
 } from "./lib/skills-install.mjs";
-export { installTeamRules, installPersonalRules, installUserRules, partitionRules } from "./lib/rules-install.mjs";
+export {
+  installTeamRules,
+  installPersonalRules,
+  installUserRules,
+  partitionRules,
+  findDuplicateUserClaudeRules,
+} from "./lib/rules-install.mjs";
+export {
+  resolveClaudeConfigDirs,
+  discoverClaudeProfileDirs,
+  formatHomePath,
+  expandHomePath,
+} from "./lib/claude-profiles.mjs";
 export {
   detectAgents,
   AGENTS,
@@ -96,6 +108,7 @@ async function main() {
 
   const common = {
     agents: args.agents,
+    claudeDirs: args.claudeDirs,
     dryRun: args.dryRun,
     yes: args.yes,
     scope: args.scope,
@@ -134,10 +147,11 @@ async function main() {
         force: args.force,
         dryRun: args.dryRun,
         scope: args.scope,
+        claudeDirs: args.claudeDirs,
       });
       break;
     case "status":
-      code = cmdStatus({ json: args.json });
+      code = cmdStatus({ json: args.json, claudeDirs: args.claudeDirs });
       break;
     case "init":
       code = await cmdInit({ ...common, names: args.names });

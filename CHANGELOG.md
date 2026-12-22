@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.25.1]
+
+### Features
+- Support multiple user-scope Claude Code profiles (`CLAUDE_CONFIG_DIR`, `~/.claude-profiles/*`, `~/.claude-*`, and repeatable `--claude-dir`), persisted in `~/.balakit/installed.json` across `init`, `add`, `update`, `remove`, `status`, and `doctor --fix`.
+
+### Fixes
+- Detect and prune duplicate BalaKit always-on rule files under `<claude-profile>/rules/*.md` when `CLAUDE.md` already carries the managed block, and compare symlink targets cross-platform on Windows junctions.
+
 ## [v1.25.0]
 
 ### Features
