@@ -17,7 +17,8 @@ import {
   readdirSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isCliEntry } from "../bin/lib/entry.mjs";
 import {
   PLUGINS,
   MARKETPLACE_NAME,
@@ -383,11 +384,7 @@ export function buildPlugins() {
   return { pluginCount: PLUGINS.length, skillCount, ruleCount };
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   const { pluginCount, skillCount, ruleCount } = buildPlugins();
   console.log(
     `Built ${pluginCount} plugins (${skillCount} skills, ${ruleCount} rules) -> plugins/ + marketplace manifests`,

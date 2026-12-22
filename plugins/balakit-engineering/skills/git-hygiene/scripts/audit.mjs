@@ -6,14 +6,14 @@
  * default-branch drift. Never deletes, prunes, or modifies git state.
  *
  * Usage:
- *   node audit.mjs [--json] [--hook] [--hook-format plain|cursor] [--event start|end]
+ *   node audit.mjs [--json] [--hook] [--hook-format plain|cursor|copilot|antigravity] [--event start|end]
  *                  [--cwd <dir>] [--config <path>] [--age-hours <n>] [--fetch]
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 /** Default configuration when no user or repository config file exists. */
 export const DEFAULT_CONFIG = Object.freeze({
@@ -525,6 +525,21 @@ export function formatHookLine(result) {
   return `[git-hygiene] ${parts.join(", ")} — run /git-hygiene to review`;
 }
 
+const SUBAGENT_PAYLOAD_KEYS = [
+  "is_subagent",
+  "isSubagent",
+  "agent_id",
+  "agentId",
+  "parent_agent_id",
+  "parentAgentId",
+  "agent_type",
+  "agentType",
+  "subagent_type",
+  "subagentType",
+  "stop_hook_active",
+  "stopHookActive",
+];
+
 /**
  * Determine whether a hook invocation should be skipped for subagents or config mode.
  * @param {typeof DEFAULT_CONFIG} config
@@ -548,12 +563,16 @@ export function shouldSkipHook(config, event, stdinPayload = null, env = process
   }
 
   if (stdinPayload && typeof stdinPayload === "object") {
-    if (
-      stdinPayload.is_subagent === true ||
-      Boolean(stdinPayload.agent_id) ||
-      Boolean(stdinPayload.subagent_type) ||
-      stdinPayload.stop_hook_active === true
-    ) {
+    if (SUBAGENT_PAYLOAD_KEYS.some((key) => Boolean(stdinPayload[key]))) {
+      return true;
+    }
+    const conversationId =
+      typeof stdinPayload.conversationId === "string" ? stdinPayload.conversationId.trim() : "";
+    const rootConversationId =
+      typeof stdinPayload.rootConversationId === "string"
+        ? stdinPayload.rootConversationId.trim()
+        : "";
+    if (conversationId && rootConversationId && rootConversationId !== conversationId) {
       return true;
     }
   }
@@ -970,22 +989,52 @@ function renderHumanSummary(res) {
   return lines.join("\n");
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+/**
+ * Check whether this standalone module is the Node process entry point.
+ * Resolves symlinks and Windows junctions so linked skill folders execute normally.
+ * @param {string} importMetaUrl
+ * @param {string | undefined} [argv1]
+ */
+function isCliEntry(importMetaUrl, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  let left = argv1;
+  let right = fileURLToPath(importMetaUrl);
+  try {
+    left = realpathSync(argv1);
+  } catch {
+    // Keep the raw argv path when realpath fails.
+  }
+  try {
+    right = realpathSync(right);
+  } catch {
+    // Keep the raw module path when realpath fails.
+  }
+  if (process.platform === "win32") {
+    return left.toLowerCase() === right.toLowerCase();
+  }
+  return left === right;
+}
 
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.hook) {
     const stdinPayload = await readHookStdin();
     const workspaceRoot =
       Array.isArray(stdinPayload?.workspace_roots) &&
-      typeof stdinPayload.workspace_roots[0] === "string"
-        ? stdinPayload.workspace_roots[0]
+      typeof stdinPayload.workspace_roots[0] === "string" &&
+      stdinPayload.workspace_roots[0].trim()
+        ? stdinPayload.workspace_roots[0].trim()
+        : null;
+    const workspacePath =
+      Array.isArray(stdinPayload?.workspacePaths) &&
+      typeof stdinPayload.workspacePaths[0] === "string" &&
+      stdinPayload.workspacePaths[0].trim()
+        ? stdinPayload.workspacePaths[0].trim()
         : null;
     const hookCwd =
       (typeof stdinPayload?.cwd === "string" && stdinPayload.cwd.trim()) ||
       workspaceRoot ||
+      workspacePath ||
       opts.cwd;
     // Hooks stay 100% offline; ignore --fetch in hook mode.
     const res = auditRepo({
@@ -997,6 +1046,12 @@ if (isMain) {
     if (res.isGitRepo && !shouldSkipHook(res.config, opts.event, stdinPayload) && res.hookLine) {
       if (opts.hookFormat === "cursor") {
         process.stdout.write(`${JSON.stringify({ additional_context: res.hookLine })}\n`);
+      } else if (opts.hookFormat === "copilot") {
+        process.stdout.write(`${JSON.stringify({ additionalContext: res.hookLine })}\n`);
+      } else if (opts.hookFormat === "antigravity") {
+        process.stdout.write(
+          `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: res.hookLine } }] })}\n`,
+        );
       } else {
         process.stdout.write(`${res.hookLine}\n`);
       }

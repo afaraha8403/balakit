@@ -5,8 +5,8 @@
  * Strips YAML frontmatter, fenced code blocks, HTML comments, and inline code spans
  * so symbol names and code examples do not trigger false positives.
  */
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /**
  * Unapproved STE words and phrases mapped to plain English replacements.
@@ -405,9 +405,32 @@ function runCli(argv) {
   return summary.ok ? 0 : 1;
 }
 
-const isMain =
-  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+/**
+ * Check whether this standalone module is the Node process entry point.
+ * Resolves symlinks and Windows junctions so linked skill folders execute normally.
+ * @param {string} importMetaUrl
+ * @param {string | undefined} [argv1]
+ */
+function isCliEntry(importMetaUrl, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  let left = argv1;
+  let right = fileURLToPath(importMetaUrl);
+  try {
+    left = realpathSync(argv1);
+  } catch {
+    // Keep the raw argv path when realpath fails.
+  }
+  try {
+    right = realpathSync(right);
+  } catch {
+    // Keep the raw module path when realpath fails.
+  }
+  if (process.platform === "win32") {
+    return left.toLowerCase() === right.toLowerCase();
+  }
+  return left === right;
+}
 
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   process.exit(runCli(process.argv.slice(2)));
 }

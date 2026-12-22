@@ -5,8 +5,9 @@
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { isCliEntry } from "../bin/lib/entry.mjs";
 import { buildPlugins } from "./build-plugins.mjs";
 import { syncRepo } from "./sync.mjs";
 import { PLUGINS } from "./plugins-catalog.mjs";
@@ -104,11 +105,7 @@ function gitDirty(root, fullSync = false) {
   return (r.stdout || "").trim();
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   const sync = process.argv.includes("--sync");
   const rebuild = process.argv.includes("--rebuild");
   const git = process.argv.includes("--git");

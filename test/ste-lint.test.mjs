@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -89,6 +89,26 @@ test("CLI lints files and stdin with exit codes and --json output", () => {
     const parsedBad = JSON.parse(badRun.stdout);
     assert.equal(parsedBad.ok, false);
     assert.ok(parsedBad.issueCount >= 4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI runs when invoked through a directory symlink or Windows junction", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ste-lint-link-"));
+  const linkDir = join(dir, "linked-scripts");
+  const mdFile = join(dir, "clean.md");
+  writeFileSync(mdFile, "# Guide\n\n1. Start the server.\n2. Make sure that port 3000 responds.\n");
+  symlinkSync(dirname(SCRIPT), linkDir, process.platform === "win32" ? "junction" : "dir");
+
+  try {
+    const run = spawnSync(process.execPath, [join(linkDir, "lint-ste.mjs"), "--json", mdFile], {
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.trim().length > 0, "expected JSON output from linked lint-ste.mjs");
+    const parsed = JSON.parse(run.stdout);
+    assert.equal(parsed.ok, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

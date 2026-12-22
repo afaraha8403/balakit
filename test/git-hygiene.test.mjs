@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -341,6 +341,162 @@ test("CLI --hook respects reminders mode, subagent stdin/env skip, and stays sil
     const cursorOut = JSON.parse(cursorRun.stdout);
     assert.match(cursorOut.additional_context, /^\[git-hygiene\].*detached-head/);
   } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("CLI runs when invoked through a directory symlink or Windows junction", () => {
+  const { base, repo } = makeRepoWithRemote();
+  const cfgPath = join(base, "missing.json");
+  const linkDir = join(base, "linked-git-hygiene-scripts");
+  symlinkSync(dirname(AUDIT_SCRIPT), linkDir, process.platform === "win32" ? "junction" : "dir");
+
+  try {
+    const run = spawnSync(
+      process.execPath,
+      [join(linkDir, "audit.mjs"), "--json", "--config", cfgPath],
+      { encoding: "utf8", cwd: repo },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.trim().length > 0, "expected JSON output from linked audit.mjs");
+    const parsed = JSON.parse(run.stdout);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.isGitRepo, true);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("CLI --hook suppresses Copilot and Antigravity subagents, keeps Antigravity root, reads workspacePaths, and emits host JSON formats", async () => {
+  const { shouldSkipHook } = await import(AUDIT_URL);
+  const { base, repo } = makeRepoWithRemote();
+  const nonGit = mkdtempSync(join(tmpdir(), "git-hygiene-hook-nongit-"));
+  const cfgPath = join(base, "git-hygiene.json");
+  writeFileSync(cfgPath, JSON.stringify({ reminders: "start" }));
+
+  try {
+    const sha = git(repo, ["rev-parse", "HEAD"]);
+    git(repo, ["checkout", "--detach", sha]);
+
+    // Every snake_case and camelCase subagent flag must suppress the hook.
+    const cfg = { reminders: "start" };
+    for (const key of [
+      "is_subagent",
+      "isSubagent",
+      "agent_id",
+      "agentId",
+      "parent_agent_id",
+      "parentAgentId",
+      "agent_type",
+      "agentType",
+      "subagent_type",
+      "subagentType",
+      "stop_hook_active",
+      "stopHookActive",
+    ]) {
+      const value = key.startsWith("is") || key.startsWith("stop") ? true : "sub-val";
+      assert.equal(shouldSkipHook(cfg, "start", { [key]: value }, {}), true, `${key} should skip`);
+    }
+
+    // Subagent stdin payloads via real CLI invocations.
+    for (const [label, payload] of [
+      [
+        "copilot camelCase subagent",
+        { cwd: repo, sessionId: "s1", agentId: "sub-1", parentAgentId: "root-1" },
+      ],
+      [
+        "copilot VS Code subagent",
+        { cwd: repo, session_id: "s1", agent_type: "explore", parent_agent_id: "root-1" },
+      ],
+      [
+        "antigravity child conversation",
+        { workspacePaths: [repo], conversationId: "child-2", rootConversationId: "root-1" },
+      ],
+    ]) {
+      const run = spawnSync(
+        process.execPath,
+        [AUDIT_SCRIPT, "--hook", "--event", "start", "--config", cfgPath],
+        { encoding: "utf8", cwd: nonGit, input: JSON.stringify(payload) },
+      );
+      assert.equal(run.status, 0, label);
+      assert.equal(run.stdout.trim(), "", `${label} must exit silently`);
+    }
+
+    // Antigravity root session (conversationId === rootConversationId) with process cwd outside git.
+    const rootRun = spawnSync(
+      process.execPath,
+      [AUDIT_SCRIPT, "--hook", "--event", "start", "--config", cfgPath],
+      {
+        encoding: "utf8",
+        cwd: nonGit,
+        input: JSON.stringify({
+          workspacePaths: [repo],
+          conversationId: "root-1",
+          rootConversationId: "root-1",
+        }),
+      },
+    );
+    assert.equal(rootRun.status, 0);
+    assert.match(rootRun.stdout.trim(), /^\[git-hygiene\].*detached-head/);
+
+    // Antigravity workspacePaths fallback without conversation IDs.
+    const wsRun = spawnSync(
+      process.execPath,
+      [AUDIT_SCRIPT, "--hook", "--event", "start", "--config", cfgPath],
+      {
+        encoding: "utf8",
+        cwd: nonGit,
+        input: JSON.stringify({ workspacePaths: [repo] }),
+      },
+    );
+    assert.equal(wsRun.status, 0);
+    assert.match(wsRun.stdout.trim(), /^\[git-hygiene\].*detached-head/);
+
+    // Copilot CLI hook format.
+    const copilotRun = spawnSync(
+      process.execPath,
+      [AUDIT_SCRIPT, "--hook", "--hook-format", "copilot", "--event", "start", "--config", cfgPath],
+      {
+        encoding: "utf8",
+        cwd: nonGit,
+        input: JSON.stringify({ cwd: repo, sessionId: "s1" }),
+      },
+    );
+    assert.equal(copilotRun.status, 0);
+    const copilotOut = JSON.parse(copilotRun.stdout);
+    assert.match(copilotOut.additionalContext, /^\[git-hygiene\].*detached-head/);
+
+    // Antigravity hook format.
+    const agRun = spawnSync(
+      process.execPath,
+      [
+        AUDIT_SCRIPT,
+        "--hook",
+        "--hook-format",
+        "antigravity",
+        "--event",
+        "start",
+        "--config",
+        cfgPath,
+      ],
+      {
+        encoding: "utf8",
+        cwd: nonGit,
+        input: JSON.stringify({
+          workspacePaths: [repo],
+          conversationId: "root-1",
+          rootConversationId: "root-1",
+        }),
+      },
+    );
+    assert.equal(agRun.status, 0);
+    const agOut = JSON.parse(agRun.stdout);
+    assert.match(
+      agOut.injectSteps[0].systemMessage.systemMessage,
+      /^\[git-hygiene\].*detached-head/,
+    );
+  } finally {
+    rmSync(nonGit, { recursive: true, force: true });
     rmSync(base, { recursive: true, force: true });
   }
 });

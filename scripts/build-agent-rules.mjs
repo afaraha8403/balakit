@@ -7,8 +7,9 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { loadRules } from "../bin/lib/catalog.mjs";
+import { isCliEntry } from "../bin/lib/entry.mjs";
 import { renderRepoStandingDocs } from "../bin/lib/render.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -32,11 +33,7 @@ export function buildAgentRules(root = ROOT) {
   return { ruleCount: rules.length, alwaysCount: always.length, scopedCount: scoped.length };
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   const { ruleCount, alwaysCount, scopedCount } = buildAgentRules(ROOT);
   console.log(
     `Generated CLAUDE.md + AGENTS.md from ${ruleCount} rules ` +

@@ -22,8 +22,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { loadRules } from "../bin/lib/catalog.mjs";
+import { isCliEntry } from "../bin/lib/entry.mjs";
 import { renderClaudeRule, renderCopilotInstructions } from "../bin/lib/rule-adapters.mjs";
 import { renderScopedRuleDoc } from "../bin/lib/rules-install.mjs";
 import { buildAgentRules } from "./build-agent-rules.mjs";
@@ -91,11 +92,7 @@ export function syncRepo(root = ROOT) {
   };
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isMain) {
+if (isCliEntry(import.meta.url)) {
   const res = syncRepo(ROOT);
   console.log(
     `Synced ${res.skillCount} skills -> ${SKILL_MIRROR_ROOTS.map((m) => `${m}/skills`).join(", ")}; ` +

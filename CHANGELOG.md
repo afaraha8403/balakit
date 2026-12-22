@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.25.2]
+
+### Fixes
+- Fix silent exit in `audit.mjs` and `lint-ste.mjs` when invoked through symlinks or Windows junctions.
+- Suppress `git-hygiene` hooks in Copilot CLI, VS Code Copilot, and Antigravity subagent sessions.
+- Read Antigravity `workspacePaths[0]` when `cwd` and `workspace_roots` are absent in hook payloads.
+
+### Changes
+- Support `--hook-format copilot` (`additionalContext`) and `--hook-format antigravity` (`injectSteps`) in `audit.mjs`.
+- Update `git-hygiene` hook docs for Copilot CLI, Antigravity, multi-profile Claude Code, and OpenCode v1/v2.
+- Reuse `isCliEntry` from `bin/lib/entry.mjs` in `scripts/sync.mjs`, `build-plugins.mjs`, `build-agent-rules.mjs`, and `check-lockstep.mjs`.
+
 ## [v1.25.1]
 
 ### Features
