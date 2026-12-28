@@ -123,8 +123,8 @@ Ask the agent by name. One sentence each. Full pages: [Skills](docs/skills.md).
 | Write a Skill or rule | [`authoring-skills-and-rules`](docs/skills.md#authoring-skills-and-rules) | Frontmatter, layout, and craft across agents |
 | A/B a Skill or prompt change | [`blinded-eval`](docs/skills.md#blinded-eval) | Isolated candidates, the same organic prompt, judge from artifacts |
 | Write a README or guide | [`documentation-writer`](docs/skills.md#documentation-writer) | One Diátaxis mode, then STE / Global English |
-| Clean leftover worktrees, branches, stashes | [`git-hygiene`](docs/skills.md#git-hygiene) | Offline git audit script, harness-aware worktree flagging, personal config, opt-in host hooks |
-| Cut a GitHub / npm release | [`release-deploy`](docs/skills.md#release-deploy) | Tag-triggered releases from the changelog |
+| Clean leftover worktrees, branches, stashes | [`git-hygiene`](docs/skills.md#git-hygiene) | Offline git audit. Interviews you once per repository for branch and cleanup rules. Opt-in host hooks |
+| Cut a GitHub / npm release | [`release-deploy`](docs/skills.md#release-deploy) | Tag-triggered releases from the changelog. Interviews you once per repository for branches, channels, and the test before a merge |
 | Browser automation is blocked | [`cloakbrowser-fallback`](docs/skills.md#cloakbrowser-fallback) | Stealth Chromium when 403 / Turnstile / CAPTCHA stops you |
 
 `cloakbrowser-fallback` is opt-in (`npx balakit add cloakbrowser-fallback`), not part of default `init`.
@@ -149,12 +149,21 @@ Default `init` installs four rules: three always-on standing rules plus path-sco
 
 | Rule | Scope | What it does |
 | --- | --- | --- |
-| `base` | Always on | Meta-principle, dual-mode chat, native Question UI, simplicity ladder, release lockstep |
+| `base` | Always on | Meta-principle, dual-mode chat, native Question UI, simplicity ladder, release lockstep, branch safety |
 | `testing` | Always on | Tests must catch a real bug. Prove behavior on the real artifact |
 | `comments` | Always on | Document why, not what. Every exported symbol gets a doc comment |
 | `changelog` | `**/CHANGELOG.md` | `CHANGELOG.md` grouped as Features / Fixes / Changes |
 
 `seo-ai-search` is file-scoped SEO and AI-search implementation for public routes and metadata files. Add it when you ship public pages: `npx balakit@latest add seo-ai-search`.
+
+### Your edits and your repository rules stay
+
+The kit ships general rules. The rules of one repository come from you:
+
+- **Release and branch rules:** the first release or git cleanup in a repository starts a short interview. The answers go to `.balakit/release.md` and `.balakit/git-hygiene.json` in that repository. No BalaKit command changes those files.
+- **Edited rules, skills, and managed blocks:** `update` keeps your version and reports it. That item then gets no kit changes. To take the kit version, run `npx balakit@latest update --force`. BalaKit saves a copy of yours first.
+
+Details: [Files you changed](docs/cli.md#files-you-changed).
 
 ## Commands
 
@@ -241,6 +250,9 @@ This repo → `--scope project` (default). Every project on this PC → `--scope
 **Skills missing after `init`?**
 Default `init` installs engineering skills. `--rules-only` skips them. Marketing / SEO / media / `notebooklm` / `cloakbrowser-fallback` still need `add` or a plugin. Reload the agent window.
 
+**Does `update` overwrite my rules?**
+No. It keeps each rule file, managed block, and skill folder that you edited, and lists it. The first update from 1.25 or older rewrites the managed blocks once and saves the previous file as `.bak`.
+
 **Do native plugins replace the CLI?**
 No. Plugins load skills (and Cursor plugins can load rules). `balakit init` still writes the standing kit.
 
@@ -258,7 +270,7 @@ npm run lockstep
 
 Never hand-edit generated plugin `version` fields. Bump `package.json`, then run `npm run sync`.
 
-CI on `master` / `staging` runs tests and lockstep. A `v*` tag runs `.github/workflows/release.yml` (GitHub Release + `npm publish`). Repo secret `NPM_TOKEN` must be an npm **Automation** token.
+CI on `master` / `staging` runs tests and lockstep on Linux, Windows, and macOS. A `v*` tag runs `.github/workflows/release.yml` (GitHub Release + `npm publish`). Repo secret `NPM_TOKEN` must be an npm **Automation** token.
 
 ```text
 bin/cli.mjs                 # entry

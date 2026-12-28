@@ -52,13 +52,28 @@ That UI is Cursor account settings, not files. The CLI writes `~/.cursor/rules/*
 
 Yes. `--agents cursor,claude-code,opencode` (or `all`). Each tool gets only its own files. See [which tools get which files](cli.md#which-tools-get-which-files) and the [id table](cli.md#agent-ids). `init --agents` sets the list, while `add --agents` adds to it.
 
-## I edited a rule file or skill folder and `update` didn't overwrite it
+## I edited a rule file, managed block, or skill folder and `update` didn't overwrite it
 
 That is on purpose. BalaKit keeps rule files, managed blocks, and canonical skill folders you changed, and `doctor` lists them as warnings. Run `npx balakit@latest update --force` to replace them. BalaKit saves your version first: a rule file as `<path>.bak`, a skill folder under `.balakit/backups/`.
 
+An edited item gets no kit changes until you replace it. In `AGENTS.md` and `CLAUDE.md`, put your own rules outside the `BEGIN`/`END` markers to keep both. See [Managed blocks](cli.md#managed-blocks).
+
+## `update` saved a `.bak` file that I did not ask for
+
+BalaKit 1.25 and older did not record what they wrote in a managed block. The first update from those versions cannot see if you edited the block, so it copies the file to `<file>.bak` and then rewrites the block. Compare the two files, move any text of your own outside the markers, and delete the copy.
+
+## Where do I set release, branch, and cleanup rules for one repository?
+
+In the `.balakit/` folder of that repository. Ask for a release or run `/git-hygiene`, and the skill interviews you if the file is missing:
+
+- `.balakit/release.md`: channels, branches, the test before a merge, and version rules.
+- `.balakit/git-hygiene.json`: branch naming, direct commits, branches to keep, cleanup timing, and reminders.
+
+To change the answers, edit the file, or run `/git-hygiene config` for the cleanup rules. No BalaKit command changes these files.
+
 ## How do I upgrade cleanly without duplicate or leftover files?
 
-Run `npx balakit@latest update` (or `npx balakit@latest doctor --fix`). Schema 4 migrates renamed rules and skills, sweeps retired files and `balakit-nlm` plugins, and cleans legacy `skills-lock.json` entries. It also prunes duplicate Cursor `.mdc` rules when `AGENTS.md` is active, and warns on project+user overlap.
+Run `npx balakit@latest update` (or `npx balakit@latest doctor --fix`). Schema 4 migrates renamed rules and skills, sweeps retired files that BalaKit wrote and `balakit-nlm` plugins, and cleans legacy `skills-lock.json` entries. It also prunes duplicate Cursor `.mdc` rules when `AGENTS.md` is active, and warns on project+user overlap.
 
 ## Why didn't an interactive skill show a clickable question picker?
 
