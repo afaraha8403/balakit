@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.26.1]
+
+### Changes
+- The README and FAQ describe which edits `update` keeps, and where the release and cleanup rules of one repository live.
+- The install and CLI pages state that `update` deletes a retired file only when BalaKit wrote it.
+
 ## [v1.26.0]
 
 ### Features
