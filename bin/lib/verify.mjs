@@ -27,6 +27,7 @@ import {
   hasLegacySkillsLock,
   removeSkills,
 } from "./skills-install.mjs";
+import { sameResolvedPath } from "./entry.mjs";
 import { verifyUserHarnessConfigs } from "./mcp.mjs";
 
 /**
@@ -163,7 +164,7 @@ export function verifyScope(
   scope,
   { cwd = process.cwd(), home = homedir(), env, claudeDirs = [] } = {},
 ) {
-  if (scope === "project" && resolve(cwd) === resolve(home)) {
+  if (scope === "project" && sameResolvedPath(resolve(cwd), resolve(home))) {
     return {
       scope,
       manifest: emptyManifest(),

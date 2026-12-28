@@ -32,17 +32,19 @@ import { recordInstall, readManifest, projectManifestPath, globalManifestPath, g
 import { copyCursorLocalPlugins, listCursorLocalPlugins, pruneRetiredCursorPlugins } from "./cursor-native.mjs";
 import { pruneDanglingSkillLinks } from "./verify.mjs";
 import { installUserHarnessConfigs } from "./mcp.mjs";
+import { sameResolvedPath } from "./entry.mjs";
 import { resolveClaudeConfigDirs, extraClaudeProfileDisplays } from "./claude-profiles.mjs";
 
 /** @typedef {"project"|"user"} InstallScope */
 
 /**
  * True when cwd is the user home directory (npx from `~` would write AGENTS.md there).
+ * `process.cwd()` has symlinks resolved and `HOME` may not, so both are resolved first.
  * @param {string} [cwd]
  * @param {string} [home]
  */
 export function isHomeCwd(cwd = process.cwd(), home = homedir()) {
-  return resolve(cwd) === resolve(home);
+  return sameResolvedPath(resolve(cwd), resolve(home));
 }
 
 /**

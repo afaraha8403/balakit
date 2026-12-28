@@ -9,6 +9,8 @@ import {
   writeFileSync,
   existsSync,
   rmSync,
+  symlinkSync,
+  unlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -317,6 +319,20 @@ test("defaultInitSkills honors --rules-only and packaged catalog", () => {
 test("isHomeCwd is true only when cwd is the home directory", () => {
   assert.equal(isHomeCwd("/home/ali", "/home/ali"), true);
   assert.equal(isHomeCwd("/tmp/project", "/home/ali"), false);
+});
+
+test("project init refuses in the home directory when HOME is a symlinked path", () => {
+  const cli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
+  const link = `${home}-link`;
+  symlinkSync(home, link, "junction");
+  try {
+    const env = { ...process.env, HOME: link, USERPROFILE: link };
+    const r = spawnSync(process.execPath, [cli, "init", "-y"], { cwd: home, env, encoding: "utf8" });
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(existsSync(join(home, "AGENTS.md")), false);
+  } finally {
+    unlinkSync(link);
+  }
 });
 
 test("project init/add/remove refuse when cwd is homedir; status/doctor treat cwd=HOME as user-only", () => {

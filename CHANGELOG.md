@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `remove` no longer deletes a skill folder that BalaKit did not write.
 - `--force` saves a copy before it replaces or removes a skill folder you made in an agent skill directory.
 - An update from a manifest without hashes saves a copy of each file or skill folder that it replaces.
+- `init`, `add`, and `remove` refuse a project install in your home directory when its path contains a symlink.
 - `doctor` no longer warns about a skill that you deselected and another tool installed under the same name.
 
 ### Changes

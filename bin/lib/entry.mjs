@@ -10,18 +10,18 @@ import { fileURLToPath } from "node:url";
  * @param {string} a
  * @param {string} b
  */
-function sameResolvedPath(a, b) {
+export function sameResolvedPath(a, b) {
   let left = a;
   let right = b;
   try {
     left = realpathSync(a);
   } catch {
-    // argv[1] may be missing on disk in tests; keep the raw path.
+    // The path may be missing on disk in tests; keep the raw path.
   }
   try {
     right = realpathSync(b);
   } catch {
-    // Keep the raw module path when realpath fails.
+    // Same fallback as above.
   }
   if (process.platform === "win32") {
     return left.toLowerCase() === right.toLowerCase();
