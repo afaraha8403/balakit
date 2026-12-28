@@ -112,7 +112,7 @@ Each picked tool receives only its own files. See [CLI → Which tools get which
 Run `npx balakit@latest update` (or `npx balakit@latest doctor --fix`) to migrate existing project and user installs to manifest schema 4:
 
 - Translates renamed rules and consolidated skills (`release` → `base`, `nlm-skill` → `notebooklm`, `opinion` → `execute`, `unmatched-workflow` → `kit-workflows`, `generating-app-verify` / `refreshing-app-verify` → `verify-app`).
-- Deletes retired skill folders, retired `.mdc` rules, retired `balakit-nlm` Cursor plugins, and legacy `skills-lock.json` path entries.
+- Deletes retired skill folders and retired `.mdc` rules that BalaKit wrote (your own files with the same names stay), retired `balakit-nlm` Cursor plugins, and legacy `skills-lock.json` path entries.
 - Prunes redundant Cursor `.mdc` duplicates when `AGENTS.md` already carries always-on rules.
 - Preserves any rule file, managed block, or skill folder you edited by hand (pass `--force` to replace; BalaKit saves your copy first).
 - Saves a `.bak` copy once before it rewrites a managed block from BalaKit 1.25 or older, because those blocks do not show edits.

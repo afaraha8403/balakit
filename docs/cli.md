@@ -70,7 +70,7 @@ balakit init -y
 
 Scoped rules write an on-demand copy to `.balakit/rules/<name>.md` (or `~/.balakit/rules/<name>.md`). `AGENTS.md`, `CLAUDE.md`, and user standing blocks then add a 1-line conditional pointer instead of inlining scoped prose. In user scope, BalaKit also installs `~/.balakit/mcp.mjs` and merges `mcpServers.balakit` without overwriting your existing MCP servers or Codex settings.
 
-A file that already has a balakit block stays maintained, even after you stop picking its tool, until `update` reconciles unselected surfaces.
+A file that already has a balakit block stays maintained, even after you stop picking its tool, until `update` reconciles unselected surfaces. A block that you edited stays as it is.
 
 The first install uses `--agents`, or the tools it detects. After that, the CLI uses the tools recorded in the manifest, so targets stay stable. `init --agents …` replaces the recorded list, while `add --agents …` adds to it.
 
@@ -142,7 +142,7 @@ Only verified skill target ids receive skill folders and symlinks. Other tools s
 | project | `.balakit/installed.json` | `4` |
 | user | `~/.balakit/installed.json` | `4` |
 
-Schema 4 records SHA-256 hashes in `files` for rule files and canonical `.agents/skills/<name>` trees. During `update` or `doctor --fix`, it migrates renames and sweeps retired artifacts. Older manifests migrate automatically on read.
+Schema 4 records SHA-256 hashes in `files` for rule files and canonical `.agents/skills/<name>` trees. During `update` or `doctor --fix`, it migrates renames and sweeps retired artifacts that BalaKit wrote. Older manifests migrate automatically on read.
 
 `update --scope project` or `--scope user` limits which manifest job runs.
 

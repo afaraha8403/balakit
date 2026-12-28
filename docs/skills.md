@@ -165,7 +165,7 @@ Do not use this for tags or releases. Use `release-deploy` for releases.
 
 ### `release-deploy`
 
-Cuts a GitHub tag release (and the npm publish that the tag workflow runs). Changelog-driven notes. First use in a repo runs a setup interview.
+Cuts a GitHub tag release (and the npm publish that the tag workflow runs). Changelog-driven notes. The first release in each repository runs a setup interview (the branch for each channel, the test before a merge, branch naming, versioning, deploy targets) and saves the answers in `<repo>/.balakit/release.md`. `update` never touches that file.
 
 Do not use this for a normal commit with no tag.
 
