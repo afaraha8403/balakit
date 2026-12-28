@@ -18,8 +18,15 @@ gh repo view --json nameWithOwner,defaultBranchRef
 
 ### 1. Channels & branches
 
-1. Confirm production branch matches `defaultBranchRef.name` (`main` or `master`) and beta branch is `staging`. If different, record the map.
-2. Confirm: tags on production branch = production releases; tags on staging branch = beta releases.
+Offer a map that fits the repository's real branches. Never write a map the user did not pick.
+
+1. Which branches ship which channel?
+   - `Default branch only` — betas and production releases both come from `main`/`master`.
+   - `Beta from staging` — betas come from `staging`; production comes from the default branch.
+   - `Staging is for local builds` — betas and production come from the default branch; `staging` is for local dev builds that are never published.
+2. What must pass before a merge into a release branch? CI checks only, or also a manual test of a local build (name the operating systems).
+3. Do hotfix or long-running branches follow a naming pattern (for example `hotfix/<slug>`, `wip/<name>`)?
+4. Probe `gh api repos/<owner>/<repo>/rules/branches/<branch>`. Confirm whether the release branch is PR-only and which checks are required.
 
 ### 2. Versioning
 
@@ -30,7 +37,7 @@ gh repo view --json nameWithOwner,defaultBranchRef
 ### 3. GitHub Actions / CI
 
 1. Which workflow file(s) run on release tags? (path under `.github/workflows/`)
-2. Do beta and production share one workflow with environment filters, or separate workflows?
+2. If there are two channels, do they share one workflow with environment filters, or separate workflows?
 3. What event triggers deploy — `release: types: [published]`, `push: tags: ['v*']`, or other?
 4. Any required secrets/environments (`staging`, `production`) the agent should know exist but never print?
 

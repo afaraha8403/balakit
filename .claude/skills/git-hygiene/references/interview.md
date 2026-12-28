@@ -17,7 +17,7 @@ reminders off finish in one click:
 - **Prompt:** How should git hygiene work for you across repositories?
 - **Options:**
   1. `Use safe defaults (Recommended)` — saves defaults (`reminders: "manual"`,
-     `action: "confirm"`, `ageHours: 24`, `stashAgeDays: 7`, `harnessManaged: "flag-only"`),
+     `action: "confirm"`, `ageHours: 0`, `stashAgeDays: 7`, `harnessManaged: "flag-only"`),
      skips remaining questions, and continues the audit.
   2. `Walk me through preferences` — asks the 4 short questions below.
   3. `Keep reminders off, audit once now` — saves `reminders: "off"`, installs no
@@ -54,14 +54,18 @@ Ask one question at a time. Skip any choice the user already stated in chat.
 
 - **Prompt:** How old must a worktree or branch be before it counts as stale?
 - **Options:**
-  1. `24 hours, stashes 7 days (Recommended)` — `ageHours: 24`, `stashAgeDays: 7`
-  2. `72 hours, stashes 14 days` — `ageHours: 72`, `stashAgeDays: 14`
-  3. `No age floor (flag immediately)` — `ageHours: 0`, `stashAgeDays: 0`
+  1. `Flag at once, stashes after 7 days (Recommended)` — `ageHours: 0`, `stashAgeDays: 7`
+  2. `Wait 24 hours, stashes after 7 days` — `ageHours: 24`, `stashAgeDays: 7`
+  3. `Wait 72 hours, stashes after 14 days` — `ageHours: 72`, `stashAgeDays: 14`
   4. `Say this in plain English`
 
 Always protect `main`, `master`, `staging`, and `develop`. If the user names extra
 protected branches or patterns (such as `release/*` or `prod`), append them to
 `protectedBranches`.
+
+Branches that match `wip/*` are long-running projects. The audit keeps them and flags them only when
+they are dirty or not synced with `origin`. If the user names other long-running patterns (such as
+`spike/*`), append them to `longRunningBranches`.
 
 ### 4. Harness-managed worktrees
 
@@ -81,9 +85,10 @@ in the global file.
   "version": 1,
   "reminders": "start",
   "action": "confirm",
-  "ageHours": 24,
+  "ageHours": 0,
   "stashAgeDays": 7,
   "protectedBranches": ["main", "master", "staging", "develop"],
+  "longRunningBranches": ["wip/*"],
   "harnessManaged": "flag-only",
   "checks": {
     "worktrees": true,

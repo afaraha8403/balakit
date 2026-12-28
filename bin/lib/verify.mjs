@@ -7,9 +7,9 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { BEGIN, END, CMD, RETIRED_RULES, RETIRED_SKILLS, RETIRED_PLUGINS } from "./pkg.mjs";
+import { CMD, RETIRED_RULES, RETIRED_SKILLS, RETIRED_PLUGINS } from "./pkg.mjs";
 import { loadRules } from "./catalog.mjs";
-import { renderRulesBlock } from "./render.mjs";
+import { renderRulesBlock, managedBlockOf } from "./render.mjs";
 import {
   rulesByNames,
   sha256,
@@ -39,15 +39,6 @@ import { verifyUserHarnessConfigs } from "./mcp.mjs";
  *   retiredOnDisk: string[],
  * }} ScopeReport
  */
-
-function managedBlockOf(file) {
-  if (!existsSync(file)) return null;
-  const text = readFileSync(file, "utf8");
-  const a = text.indexOf(BEGIN);
-  const b = text.indexOf(END);
-  if (a < 0 || b < a) return null;
-  return text.slice(a + BEGIN.length, b).trim();
-}
 
 function isDanglingLink(p) {
   try {
@@ -251,12 +242,15 @@ export function verifyScope(
       if (b === null) {
         issue(`${shown} has no balakit block, but the manifest lists rules (${ruleNames.join(", ")}).`);
       } else if (b !== expectedText) {
-        warn(`${shown} block differs from this balakit version (edited by hand, or written by another version). \`npx ${CMD}@latest update\` rewrites it.`);
+        warn(`${shown} block differs from this balakit version (edited by hand, or written by another version). \`npx ${CMD}@latest update\` rewrites it and saves a .bak copy of your file first.`);
       }
     }
   }
 
   for (const [key, hash] of Object.entries(manifest.files)) {
+    // A deselected skill keeps its hash so `remove` still protects the folder, which another tool may own now.
+    const skill = key.match(/^(?:~\/)?\.agents\/skills\/([^/]+)$/)?.[1];
+    if (skill && !manifest.skills.includes(skill)) continue;
     const target = key.startsWith("~/") ? join(home, key.slice(2)) : join(cwd, key);
     if (!existsSync(target)) {
       issue(`Missing ${key}. \`npx ${CMD}@latest doctor --fix\` or \`update\` restores it.`);

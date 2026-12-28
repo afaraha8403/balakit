@@ -50,7 +50,7 @@ balakit init -y
 | `--agents <ids\|all>` | recorded, else detect | Tools to install for. Each tool gets only its own files (below) |
 | `--claude-dir <path>` | auto-discovered | Extra Claude Code profile directory for user scope (repeatable). BalaKit also auto-discovers `CLAUDE_CONFIG_DIR`, `~/.claude-profiles/*`, and `~/.claude-*`, and persists discovered profiles in `~/.balakit/installed.json` |
 | `--rules-only` | off | `init`: standing rules only, no default skills |
-| `--force` | off | Replace rule files or skill directories you changed. Your copy is saved as `<path>.bak` |
+| `--force` | off | Replace rule files or skill directories you changed. A rule file copy is saved as `<path>.bak`; a skill folder copy is saved under `.balakit/backups/` |
 | `--fix` | off | `doctor`: reconcile and repair missing, stale, or broken files across active scopes |
 | `--cursor-plugins` | off | User scope + Cursor: also copy every plugin pack to `~/.cursor/plugins/local`. Once copied, `update` keeps them current |
 | `--json` | off | `list` / `status` / `doctor`: machine-readable output |
@@ -76,7 +76,7 @@ The first install uses `--agents`, or the tools it detects. After that, the CLI 
 
 ### Files you changed
 
-BalaKit records a SHA-256 hash of every rule file and canonical skill directory it writes. If a rule file or skill folder differs from its hash or predates BalaKit, `init`, `update`, and `remove` keep it and report it. `--force` replaces it and keeps your version as `<path>.bak`. Managed blocks in `AGENTS.md` and `CLAUDE.md` always rewrite, and `doctor` warns when you edited one.
+BalaKit records a SHA-256 hash of every rule file and canonical skill directory it writes. If a rule file or skill folder differs from its hash or predates BalaKit, `init`, `update`, and `remove` keep it and report it. `--force` replaces it and keeps your version: a rule file as `<path>.bak`, a skill folder under `.balakit/backups/` so that no agent loads the copy as a second skill. Managed blocks (in `AGENTS.md`, `CLAUDE.md`, and the user-level instruction files) always rewrite, and `doctor` warns when you edited one. BalaKit records a hash of each block it writes. If a block differs from that hash, or has no recorded hash, BalaKit copies the whole file to `<file>.bak` (then `.bak.2`, and so on) before it rewrites or removes the block, and reports the copy. This applies with and without `-y`. `--force` is not necessary.
 
 `--personal`, `--with-personal`, `--lift-ignore`, `--mental-*`, or a name list containing `mental` print the [Mental](https://github.com/afaraha8403/mental) URL and exit 1. Continuity is not part of this package.
 

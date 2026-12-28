@@ -29,7 +29,7 @@ Options:
                          CLAUDE_CONFIG_DIR, ~/.claude-profiles/*, ~/.claude-*)
   --rules-only           Init: standing rules only (skip default skills)
   --fix                  Doctor: automatically repair drift, links, and retired leftovers
-  --force                Replace rule/skill files you changed (keeps a .bak copy)
+  --force                Replace rule/skill files you changed (keeps a copy)
   --cursor-plugins       User scope + Cursor: also copy every plugin pack to
                          ~/.cursor/plugins/local (remove: delete those copies)
   --dry-run              Preview without writing

@@ -12,6 +12,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
@@ -442,4 +443,97 @@ test("e2e: doctor, status and list --json are parseable and match disk", () => {
   const ls = JSON.parse(run(["list", "--json"]).stdout);
   assert.ok(ls.skills.some((x) => x.name === "trl"));
   assert.ok(ls.tools.some((x) => x.id === "copilot" && x.skills));
+});
+
+const HAND_EDIT = "- my own standing rule";
+
+/** Add a line inside the managed block, as a user editing the file by hand would. */
+function editBlock(file) {
+  writeFileSync(file, readFileSync(file, "utf8").replace("<!-- END balakit -->", `${HAND_EDIT}\n<!-- END balakit -->`));
+}
+
+test("e2e: update copies an edited managed block to .bak before rewriting it, and never overwrites a copy", () => {
+  assert.equal(run(["init", "-y", "--scope", "user", "--rules-only", "--agents", "claude-code"]).status, 0);
+  const file = join(home, ".claude", "CLAUDE.md");
+
+  const clean = run(["update", "-y", "--scope", "user"]);
+  assert.equal(clean.status, 0, out(clean));
+  assert.equal(existsSync(`${file}.bak`), false, "an unedited block needs no copy");
+
+  editBlock(file);
+  const edited = readFileSync(file, "utf8");
+  const r = run(["update", "-y", "--scope", "user"]);
+  assert.equal(r.status, 0, out(r));
+  assert.match(out(r), /CLAUDE\.md\.bak/);
+  assert.equal(readFileSync(`${file}.bak`, "utf8"), edited);
+  assert.equal(readFileSync(file, "utf8").includes(HAND_EDIT), false);
+
+  editBlock(file);
+  assert.equal(run(["update", "-y", "--scope", "user"]).status, 0);
+  assert.equal(readFileSync(`${file}.bak`, "utf8"), edited, "the first copy survives");
+  assert.ok(readFileSync(`${file}.bak.2`, "utf8").includes(HAND_EDIT));
+});
+
+test("e2e: a block written by another kit version is replaced without a copy when its hash is recorded", () => {
+  assert.equal(run(["init", "-y", "--rules-only", "--agents", "codex"]).status, 0);
+  const file = join(cwd, "AGENTS.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace("Meta-Principle", "Meta Principle (older kit)"));
+  const manifestFile = join(cwd, ".balakit", "installed.json");
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+  const block = readFileSync(file, "utf8").split(/<!-- BEGIN balakit[^\n]*-->/)[1].split("<!-- END balakit -->")[0].trim();
+  manifest.blocks["AGENTS.md"] = createHash("sha256").update(block).digest("hex");
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+
+  const r = run(["update", "-y"]);
+  assert.equal(r.status, 0, out(r));
+  assert.equal(existsSync(`${file}.bak`), false);
+  assert.match(readFileSync(file, "utf8"), /Meta-Principle/);
+});
+
+test("e2e: a manifest without block hashes copies a differing block once; --dry-run writes nothing", () => {
+  assert.equal(run(["init", "-y", "--rules-only", "--agents", "codex"]).status, 0);
+  const file = join(cwd, "AGENTS.md");
+  const manifestFile = join(cwd, ".balakit", "installed.json");
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+  delete manifest.blocks;
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  editBlock(file);
+
+  const dry = run(["update", "--dry-run"]);
+  assert.equal(dry.status, 0, out(dry));
+  assert.match(out(dry), /would be saved as AGENTS\.md\.bak/);
+  assert.equal(existsSync(`${file}.bak`), false);
+
+  assert.equal(run(["update", "-y"]).status, 0);
+  assert.ok(readFileSync(`${file}.bak`, "utf8").includes(HAND_EDIT));
+  assert.equal(run(["update", "-y"]).status, 0);
+  assert.equal(existsSync(`${file}.bak.2`), false, "the rewrite recorded the hash");
+});
+
+test("e2e: remove keeps a copy of an edited managed block, and records the block it rewrites", () => {
+  assert.equal(run(["init", "-y", "--rules-only", "--agents", "codex"]).status, 0);
+  const file = join(cwd, "AGENTS.md");
+
+  assert.equal(run(["remove", "testing", "-y"]).status, 0);
+  assert.equal(existsSync(`${file}.bak`), false);
+  assert.equal(run(["update", "-y"]).status, 0);
+  assert.equal(existsSync(`${file}.bak`), false, "remove recorded the block it wrote");
+
+  editBlock(file);
+  const r = run(["remove", "base", "comments", "changelog", "-y"]);
+  assert.equal(r.status, 0, out(r));
+  assert.ok(readFileSync(`${file}.bak`, "utf8").includes(HAND_EDIT));
+});
+
+test("e2e: doctor ignores a leftover hash for a skill that is no longer selected", () => {
+  assert.equal(run(["init", "-y", "--scope", "user", "--rules-only", "--agents", "codex"]).status, 0);
+  const manifestFile = join(home, ".balakit", "installed.json");
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+  manifest.files["~/.agents/skills/seo-audit"] = "0".repeat(64);
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  mkdirSync(join(home, ".agents", "skills", "seo-audit"), { recursive: true });
+  writeFileSync(join(home, ".agents", "skills", "seo-audit", "SKILL.md"), "# from another tool\n");
+
+  const r = run(["doctor"]);
+  assert.doesNotMatch(out(r), /seo-audit/);
 });

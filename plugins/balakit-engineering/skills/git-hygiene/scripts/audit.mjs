@@ -20,9 +20,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   version: 1,
   reminders: "manual",
   action: "confirm",
-  ageHours: 24,
+  ageHours: 0,
   stashAgeDays: 7,
   protectedBranches: ["main", "master", "staging", "develop"],
+  longRunningBranches: ["wip/*"],
   harnessManaged: "flag-only",
   harnessPathMarkers: [
     "/.claude/worktrees/",
@@ -119,6 +120,7 @@ function mergeConfigLayer(base, layer) {
   const next = {
     ...base,
     protectedBranches: [...base.protectedBranches],
+    longRunningBranches: [...base.longRunningBranches],
     harnessPathMarkers: [...base.harnessPathMarkers],
     checks: { ...base.checks },
   };
@@ -144,6 +146,10 @@ function mergeConfigLayer(base, layer) {
   if (Array.isArray(layer.protectedBranches)) {
     const valid = layer.protectedBranches.filter((b) => typeof b === "string" && b.trim().length > 0);
     next.protectedBranches = [...new Set([...next.protectedBranches, ...valid])];
+  }
+  if (Array.isArray(layer.longRunningBranches)) {
+    const valid = layer.longRunningBranches.filter((b) => typeof b === "string" && b.trim().length > 0);
+    next.longRunningBranches = [...new Set([...next.longRunningBranches, ...valid])];
   }
   if (Array.isArray(layer.harnessPathMarkers)) {
     const valid = layer.harnessPathMarkers.filter((m) => typeof m === "string" && m.trim().length > 0);
@@ -504,6 +510,13 @@ export function formatHookLine(result) {
     );
   }
 
+  const unpushedBranches = result.branches.filter((b) => b.bucket === "needs-decision");
+  if (unpushedBranches.length > 0) {
+    parts.push(
+      `${unpushedBranches.length} unpushed local branch${unpushedBranches.length === 1 ? "" : "es"}`,
+    );
+  }
+
   const agedStashes = result.stashes.filter((s) => s.bucket === "needs-decision");
   if (agedStashes.length > 0) {
     parts.push(`${agedStashes.length} aged stash${agedStashes.length === 1 ? "" : "es"}`);
@@ -519,6 +532,11 @@ export function formatHookLine(result) {
 
   if (result.drift && result.drift.behind > 0) {
     parts.push(`${result.drift.defaultBranch} behind by ${result.drift.behind}`);
+  }
+  if (result.drift && result.drift.ahead > 0) {
+    parts.push(
+      `${result.drift.defaultBranch} ahead by ${result.drift.ahead} (move to PR branch)`,
+    );
   }
 
   if (parts.length === 0) return null;
@@ -615,6 +633,7 @@ export function auditRepo(options = {}) {
         needsDecision: 0,
         wedged: 0,
         driftBehind: 0,
+        driftAhead: 0,
       },
       worktrees: [],
       branches: [],
@@ -670,6 +689,9 @@ export function auditRepo(options = {}) {
     const harnessOwner = detectHarnessOwner(wtCanon, config.harnessPathMarkers);
     const bMeta = raw.branch ? branchMeta.get(raw.branch) : null;
     const isProtected = raw.branch ? isProtectedBranch(raw.branch, config.protectedBranches) : false;
+    const isLongRunning = raw.branch
+      ? isProtectedBranch(raw.branch, config.longRunningBranches)
+      : false;
 
     const missingOnDisk = !raw.prunable && !existsSync(raw.path);
     const prunable = raw.prunable || missingOnDisk;
@@ -703,7 +725,24 @@ export function auditRepo(options = {}) {
     let bucket = "active-recent";
     let staleAndClean = false;
 
-    if (isCurrent) {
+    const hasUpstream = Boolean(bMeta?.upstream && !upstreamGone);
+    const longRunningRisks = [];
+    if (isLongRunning && !prunable) {
+      if (dirty) longRunningRisks.push(`long-running project (${raw.branch}) has uncommitted changes`);
+      if (!hasUpstream) {
+        longRunningRisks.push(`long-running project (${raw.branch}) has no remote upstream — push to origin`);
+      } else if (unpushedCount > 0) {
+        longRunningRisks.push(
+          `long-running project (${raw.branch}) has ${unpushedCount} unpushed commit(s) — sync to origin`,
+        );
+      }
+    }
+
+    // Checked first: the current checkout must not hide unsynced long-running work.
+    if (longRunningRisks.length && !harnessOwner && !raw.locked) {
+      bucket = "needs-decision";
+      reasons.push(...longRunningRisks);
+    } else if (isCurrent) {
       bucket = "current";
       reasons.push("current checkout");
     } else if (prunable) {
@@ -715,7 +754,14 @@ export function auditRepo(options = {}) {
     } else {
       const pastAgeFloor = ageHours === null || ageHours >= config.ageHours;
       const mergedOrGone = mergedIntoDefault || upstreamGone;
-      staleAndClean = !dirty && !raw.locked && !isProtected && mergedOrGone && pastAgeFloor && (mergedIntoDefault || unpushedCount === 0 || upstreamGone);
+      staleAndClean =
+        !dirty &&
+        !raw.locked &&
+        !isProtected &&
+        !isLongRunning &&
+        mergedOrGone &&
+        pastAgeFloor &&
+        (mergedIntoDefault || unpushedCount === 0 || upstreamGone);
 
       if (harnessOwner) {
         bucket = "harness-managed";
@@ -728,6 +774,9 @@ export function auditRepo(options = {}) {
       } else if (raw.locked) {
         bucket = "needs-decision";
         reasons.push("worktree is locked");
+      } else if (isLongRunning) {
+        bucket = "active-long-running";
+        reasons.push(`long-running project (${raw.branch}) — preserved and synced with remote`);
       } else if (dirty) {
         bucket = "needs-decision";
         reasons.push("dirty working tree");
@@ -757,6 +806,7 @@ export function auditRepo(options = {}) {
       head: raw.head,
       isCurrent,
       isMainWorktree,
+      isLongRunning,
       prunable,
       prunableReason,
       locked: raw.locked,
@@ -778,6 +828,7 @@ export function auditRepo(options = {}) {
       const checkedOutAt = checkedOutBranches.get(b.name) || null;
       const isCurrent = b.name === currentBranch;
       const isProtected = isProtectedBranch(b.name, config.protectedBranches);
+      const isLongRunning = isProtectedBranch(b.name, config.longRunningBranches);
       const ageHours =
         b.commitMs === null ? null : Math.max(0, (nowMs - b.commitMs) / (60 * 60 * 1000));
       const pastAgeFloor = ageHours === null || ageHours >= config.ageHours;
@@ -787,8 +838,25 @@ export function auditRepo(options = {}) {
       const reasons = [];
       let bucket = "active";
       let deleteCommand = null;
+      let unpushedCount = 0;
 
-      if (b.mergedIntoDefault && pastAgeFloor) {
+      if (isLongRunning) {
+        const hasUpstream = Boolean(b.upstream && !b.upstreamGone);
+        unpushedCount = countUnpushedCommits(
+          repoRoot,
+          b.name,
+          b.upstream,
+          b.upstreamGone,
+          mergeRef,
+        );
+        if (!hasUpstream) {
+          bucket = "needs-decision";
+          reasons.push("long-running project has no remote upstream — push to origin");
+        } else if (unpushedCount > 0) {
+          bucket = "needs-decision";
+          reasons.push(`long-running project has ${unpushedCount} unpushed commit(s) — sync to origin`);
+        }
+      } else if (b.mergedIntoDefault && pastAgeFloor) {
         bucket = "safe-to-clean";
         reasons.push(`merged into ${defaultBranch}`);
         deleteCommand = `git branch -d ${b.name}`;
@@ -796,6 +864,14 @@ export function auditRepo(options = {}) {
         bucket = "safe-to-clean";
         reasons.push("remote tracking branch gone (likely squash-merged)");
         deleteCommand = `git branch -D ${b.name}`;
+      } else if (!b.upstream && !b.mergedIntoDefault && pastAgeFloor) {
+        unpushedCount = countUnpushedCommits(repoRoot, b.name, null, false, mergeRef);
+        if (unpushedCount > 0) {
+          bucket = "needs-decision";
+          reasons.push(
+            `${unpushedCount} local-only commit(s) with no remote upstream (push to origin or clean up)`,
+          );
+        }
       }
 
       if (bucket !== "active") {
@@ -803,10 +879,12 @@ export function auditRepo(options = {}) {
           name: b.name,
           isCurrent,
           isProtected,
+          isLongRunning,
           checkedOutAt,
           upstream: b.upstream,
           upstreamGone: b.upstreamGone,
           mergedIntoDefault: b.mergedIntoDefault,
+          unpushedCount,
           ageHours: ageHours === null ? null : Number(ageHours.toFixed(1)),
           deleteCommand,
           bucket,
@@ -872,10 +950,17 @@ export function auditRepo(options = {}) {
   const harnessManaged = worktrees.filter((w) => w.bucket === "harness-managed").length;
   const needsDecision =
     worktrees.filter((w) => w.bucket === "needs-decision").length +
+    branches.filter((b) => b.bucket === "needs-decision").length +
     stashes.filter((s) => s.bucket === "needs-decision").length;
   const driftBehind = drift?.behind || 0;
+  const driftAhead = drift?.ahead || 0;
   const totalFindings =
-    safeToClean + harnessManaged + needsDecision + wedged.length + (driftBehind > 0 ? 1 : 0);
+    safeToClean +
+    harnessManaged +
+    needsDecision +
+    wedged.length +
+    (driftBehind > 0 ? 1 : 0) +
+    (driftAhead > 0 ? 1 : 0);
 
   const result = {
     ok: true,
@@ -897,6 +982,7 @@ export function auditRepo(options = {}) {
       needsDecision,
       wedged: wedged.length,
       driftBehind,
+      driftAhead,
     },
     worktrees,
     branches,

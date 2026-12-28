@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { PERSONAL_RULES, RETIRED_RULES } from "./pkg.mjs";
-import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, rel } from "./render.mjs";
+import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, managedBlockOf, rel } from "./render.mjs";
 import { renderClaudeRule, renderCopilotInstructions } from "./rule-adapters.mjs";
 import { getCapability } from "./agents.mjs";
 import { resolveClaudeConfigDirs } from "./claude-profiles.mjs";
@@ -131,6 +131,7 @@ export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
  *   files: Record<string, string>,
  *   legacy: boolean,
  *   force: boolean,
+ *   blocks?: Record<string, string>,
  * }} FileGuard
  */
 
@@ -147,6 +148,27 @@ function ownsFile(dest, key, guard) {
   const recorded = guard.files[key];
   if (recorded) return recorded === sha256(readFileSync(dest, "utf8"));
   return guard.legacy;
+}
+
+/** First `<file>.bak`, `<file>.bak.2`, … that does not exist, so no earlier copy is lost. */
+function freeBackupPath(file) {
+  let dest = `${file}.bak`;
+  for (let n = 2; existsSync(dest); n++) dest = `${file}.bak.${n}`;
+  return dest;
+}
+
+/**
+ * Copy `file` aside before its managed block is replaced or removed, when the
+ * block holds text the kit has no record of writing.
+ * @param {string|null} next Block about to be written, or null on removal.
+ * @returns {string} Report suffix naming the copy, or "" when none was needed.
+ */
+function backupEditedBlock(file, key, next, guard, { dryRun = false } = {}) {
+  const cur = managedBlockOf(file);
+  if (cur === null || cur === next || guard.blocks?.[key] === sha256(cur)) return "";
+  const dest = freeBackupPath(file);
+  if (!dryRun) copyFileSync(file, dest);
+  return ` (previous file ${dryRun ? "would be " : ""}saved as ${key}${dest.slice(file.length)})`;
 }
 
 /**
@@ -369,11 +391,10 @@ export function pruneStaleRuleArtifacts({
   const prefix = scope === "user" ? "~/" : "";
 
   for (const stale of targets.staleBlocks ?? []) {
-    if (!dryRun) {
-      if (removeManaged(stale.abs)) removed.push(stale.key);
-    } else if (hasManagedBlock(stale.abs)) {
-      removed.push(stale.key);
-    }
+    if (!hasManagedBlock(stale.abs)) continue;
+    const copy = backupEditedBlock(stale.abs, stale.key, null, guard, { dryRun });
+    if (!dryRun) removeManaged(stale.abs);
+    removed.push(`${stale.key}${copy}`);
   }
 
   const candidateNames = new Set([
@@ -467,16 +488,20 @@ export function installRules(
     pruneStale = true,
   } = {},
 ) {
-  const out = { written: [], removed: [], kept: [], notes: [], surfaces: [], files: {}, droppedFiles: [] };
+  const out = { written: [], removed: [], kept: [], notes: [], surfaces: [], files: {}, blocks: {}, droppedFiles: [] };
   if (!rules.length) return out;
 
   const isUser = targets.scope === "user";
   const scopedPointer = (r) => `${isUser ? "~/" : ""}.balakit/rules/${r.name}.md`;
   const block = renderRulesBlock(rules, { consumer: true, scopedPointer });
 
+  let backedUp = false;
   for (const b of targets.blocks) {
+    const copy = backupEditedBlock(b.abs, b.key, block, guard, { dryRun });
+    backedUp ||= Boolean(copy);
     if (!dryRun) mergeManaged(b.abs, block);
-    out.written.push(b.key.startsWith("~") ? b.key : rel(b.abs));
+    out.written.push(`${b.key.startsWith("~") ? b.key : rel(b.abs)}${copy}`);
+    out.blocks[b.key] = sha256(block);
     out.surfaces.push(b.key);
   }
 
@@ -514,6 +539,11 @@ export function installRules(
   if (targets.unserved.length) {
     out.notes.push(
       `No standing-rule file for: ${targets.unserved.join(", ")} at this scope (they get skills only, or need rules set in their own settings).`,
+    );
+  }
+  if (backedUp) {
+    out.notes.push(
+      "A managed block differed from what balakit last wrote, or balakit had no record of it. The previous file is saved next to it (see the list above). Keep your own text outside the BEGIN/END markers.",
     );
   }
   const kept = keptNote(out.kept);
@@ -578,25 +608,22 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
   const written = [];
   const removed = [];
   const kept = [];
-  const agentsMd = join(cwd, "AGENTS.md");
-  const claudeMd = join(cwd, "CLAUDE.md");
+  const blocks = {};
+  const block = remaining.length
+    ? renderRulesBlock(remaining, { consumer: true, scopedPointer: (r) => `.balakit/rules/${r.name}.md` })
+    : null;
 
-  if (remaining.length) {
-    const block = renderRulesBlock(remaining, {
-      consumer: true,
-      scopedPointer: (r) => `.balakit/rules/${r.name}.md`,
-    });
-    for (const f of [agentsMd, claudeMd].filter(hasManagedBlock)) {
-      if (!dryRun) mergeManaged(f, block);
-      written.push(rel(f));
-    }
-  } else {
-    if (!dryRun) {
-      if (removeManaged(agentsMd)) removed.push(rel(agentsMd));
-      if (removeManaged(claudeMd)) removed.push(rel(claudeMd));
+  for (const key of ["AGENTS.md", "CLAUDE.md"]) {
+    const file = join(cwd, key);
+    if (!hasManagedBlock(file)) continue;
+    const copy = backupEditedBlock(file, key, block, guard, { dryRun });
+    if (block) {
+      if (!dryRun) mergeManaged(file, block);
+      written.push(`${rel(file)}${copy}`);
+      blocks[key] = sha256(block);
     } else {
-      if (hasManagedBlock(agentsMd)) removed.push(rel(agentsMd));
-      if (hasManagedBlock(claudeMd)) removed.push(rel(claudeMd));
+      if (!dryRun) removeManaged(file);
+      removed.push(`${rel(file)}${copy}`);
     }
   }
 
@@ -614,7 +641,7 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
     }
   }
 
-  return { written, removed, kept };
+  return { written, removed, kept, blocks };
 }
 
 /**
@@ -628,24 +655,21 @@ export function removePersonalRules(
   const removed = [];
   const written = [];
   const kept = [];
-  const targets = userBlockTargets(home, { env, claudeDirs, savedClaudeDirs }).map(([, abs]) => abs);
+  const blocks = {};
+  const block = remaining.length
+    ? renderRulesBlock(remaining, { consumer: true, scopedPointer: (r) => `~/.balakit/rules/${r.name}.md` })
+    : null;
 
-  if (remaining.length) {
-    const block = renderRulesBlock(remaining, {
-      consumer: true,
-      scopedPointer: (r) => `~/.balakit/rules/${r.name}.md`,
-    });
-    for (const file of targets.filter(hasManagedBlock)) {
+  for (const [, file, key] of userBlockTargets(home, { env, claudeDirs, savedClaudeDirs })) {
+    if (!hasManagedBlock(file)) continue;
+    const copy = backupEditedBlock(file, key, block, guard, { dryRun });
+    if (block) {
       if (!dryRun) mergeManaged(file, block);
-      written.push(file);
-    }
-  } else {
-    for (const file of targets) {
-      if (!dryRun) {
-        if (removeManaged(file)) removed.push(file);
-      } else if (hasManagedBlock(file)) {
-        removed.push(file);
-      }
+      written.push(`${file}${copy}`);
+      blocks[key] = sha256(block);
+    } else {
+      if (!dryRun) removeManaged(file);
+      removed.push(`${file}${copy}`);
     }
   }
 
@@ -661,7 +685,7 @@ export function removePersonalRules(
     }
   }
 
-  return { written, removed, kept };
+  return { written, removed, kept, blocks };
 }
 
 export const removeUserRules = removePersonalRules;

@@ -115,6 +115,19 @@ export function renderRepoStandingDocs(rules, agentLabel) {
   return out.join("\n");
 }
 
+/**
+ * Return the text between the managed markers, or null when `file` has no block.
+ * Line endings are normalized so a CRLF checkout does not read as a hand edit.
+ */
+export function managedBlockOf(file) {
+  if (!existsSync(file)) return null;
+  const text = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const a = text.indexOf(BEGIN);
+  const b = text.indexOf(END);
+  if (a < 0 || b < a) return null;
+  return text.slice(a + BEGIN.length, b).trim();
+}
+
 /** Insert or replace our managed block in a file, preserving all other content. */
 export function mergeManaged(file, content) {
   mkdirSync(dirname(file), { recursive: true });

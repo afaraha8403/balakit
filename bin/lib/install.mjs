@@ -435,6 +435,7 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
           replaceRules: Boolean(plan.replaceSelection),
           surfaces: r.surfaces,
           files: r.files,
+          blocks: r.blocks,
           dropFiles: r.droppedFiles,
         },
         where,

@@ -500,3 +500,124 @@ test("CLI --hook suppresses Copilot and Antigravity subagents, keeps Antigravity
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+function commit(cwd, file, date = "2026-01-02T12:00:00Z") {
+  writeFileSync(join(cwd, file), `${file}\n`);
+  git(cwd, ["add", file]);
+  git(cwd, ["commit", "-m", file], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+}
+
+test("long-running wip/* work stays quiet while synced and is flagged once dirty or unsynced", async () => {
+  const { auditRepo } = await import(AUDIT_URL);
+  const { base, repo } = makeRepoWithRemote();
+  const cfgPath = join(base, "missing-config.json");
+  const audit = () => auditRepo({ cwd: repo, configPath: cfgPath, nowMs: Date.parse("2026-02-01T12:00:00Z") });
+
+  try {
+    // A synced wip/* branch checked out in a worktree, and a synced one that is not checked out.
+    git(repo, ["branch", "wip/idle", "main"]);
+    git(repo, ["push", "-u", "origin", "wip/idle"]);
+    const wt = join(base, "wt-wip");
+    git(repo, ["worktree", "add", "-b", "wip/lab", wt, "main"]);
+    git(wt, ["push", "-u", "origin", "wip/lab"]);
+
+    const synced = audit();
+    assert.equal(synced.worktrees.find((w) => w.branch === "wip/lab").bucket, "active-long-running");
+    assert.equal(synced.branches.some((b) => b.name.startsWith("wip/")), false);
+    assert.equal(synced.summary.totalFindings, 0);
+    assert.equal(synced.hookLine, null);
+
+    writeFileSync(join(wt, "draft.txt"), "draft\n");
+    const dirty = audit();
+    const dirtyWt = dirty.worktrees.find((w) => w.branch === "wip/lab");
+    assert.equal(dirtyWt.bucket, "needs-decision");
+    assert.match(dirtyWt.reasons.join("; "), /uncommitted changes/);
+
+    commit(wt, "draft.txt");
+    git(repo, ["branch", "wip/local", "main"]);
+    const unsynced = audit();
+    assert.match(unsynced.worktrees.find((w) => w.branch === "wip/lab").reasons.join("; "), /1 unpushed commit\(s\) — sync to origin/);
+    const local = unsynced.branches.find((b) => b.name === "wip/local");
+    assert.equal(local.bucket, "needs-decision");
+    assert.match(local.reasons.join("; "), /no remote upstream — push to origin/);
+    assert.equal(unsynced.summary.needsDecision, 2);
+    assert.match(unsynced.hookLine, /1 worktree/);
+    assert.match(unsynced.hookLine, /1 unpushed local branch/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("commits on the local default branch and local-only branches are reported", async () => {
+  const { auditRepo } = await import(AUDIT_URL);
+  const { base, repo } = makeRepoWithRemote();
+  const cfgPath = join(base, "missing-config.json");
+  const nowMs = Date.parse("2026-02-01T12:00:00Z");
+
+  try {
+    git(repo, ["checkout", "-b", "feat/local-only"]);
+    commit(repo, "local.txt");
+    git(repo, ["checkout", "main"]);
+    commit(repo, "direct.txt");
+
+    const res = auditRepo({ cwd: repo, configPath: cfgPath, nowMs });
+    assert.equal(res.summary.driftAhead, 1);
+    assert.match(res.hookLine, /main ahead by 1 \(move to PR branch\)/);
+    const local = res.branches.find((b) => b.name === "feat/local-only");
+    assert.equal(local.bucket, "needs-decision");
+    assert.equal(local.unpushedCount, 1);
+    assert.equal(local.deleteCommand, null, "unpushed work is never offered for deletion");
+    assert.equal(res.summary.totalFindings, 2);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a freshly merged branch and worktree are cleanable at once by default", async () => {
+  const { auditRepo } = await import(AUDIT_URL);
+  const { base, repo } = makeRepoWithRemote();
+  const cfgPath = join(base, "missing-config.json");
+
+  try {
+    const now = new Date().toISOString();
+    git(repo, ["checkout", "-b", "feat/done"]);
+    commit(repo, "done.txt", now);
+    git(repo, ["checkout", "main"]);
+    git(repo, ["merge", "--no-ff", "feat/done", "-m", "merge feat/done"]);
+    git(repo, ["push", "origin", "main"]);
+    git(repo, ["worktree", "add", "-b", "feat/done-wt", join(base, "wt-done"), "main"]);
+
+    const res = auditRepo({ cwd: repo, configPath: cfgPath });
+    assert.equal(res.branches.find((b) => b.name === "feat/done").bucket, "safe-to-clean");
+    assert.equal(res.worktrees.find((w) => w.branch === "feat/done-wt").bucket, "safe-to-clean");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("the current checkout does not hide dirty or unpushed long-running work", async () => {
+  const { auditRepo } = await import(AUDIT_URL);
+  const { base, repo } = makeRepoWithRemote();
+  const cfgPath = join(base, "missing-config.json");
+  const audit = () => auditRepo({ cwd: repo, configPath: cfgPath });
+
+  try {
+    git(repo, ["checkout", "-b", "wip/main-checkout"]);
+    git(repo, ["push", "-u", "origin", "wip/main-checkout"]);
+    const synced = audit();
+    assert.equal(synced.worktrees[0].bucket, "current");
+    assert.equal(synced.hookLine, null);
+
+    commit(repo, "unpushed.txt");
+    const unpushed = audit();
+    assert.equal(unpushed.worktrees[0].bucket, "needs-decision");
+    assert.match(unpushed.worktrees[0].reasons.join("; "), /1 unpushed commit\(s\)/);
+    assert.match(unpushed.hookLine, /1 worktree/);
+
+    git(repo, ["push"]);
+    writeFileSync(join(repo, "dirty.txt"), "x\n");
+    assert.match(audit().worktrees[0].reasons.join("; "), /uncommitted changes/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

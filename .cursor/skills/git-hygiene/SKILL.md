@@ -40,6 +40,12 @@ stashes, or wedged git states.
 - **Safety floor (non-overridable):** Never delete dirty worktrees, unpushed commits,
   locked worktrees, protected branches, or branches with an open pull request without
   explicit human confirmation. Never expire `git reflog` or rewrite shared history.
+- **Protected-branch & remote backup discipline:**
+  - Never commit directly onto a protected default branch (`main`/`master`). If `drift.ahead > 0` appears, move those commits onto a PR branch before resetting the local default branch (with user confirmation).
+  - **Sync with remote often:** Fetch and prune remotes, fast-forward the default and integration branches, and push active and long-running branches to `origin`, so work is never stranded on one machine.
+  - **Preserve long-running projects:** Keep branches and worktrees that match `longRunningBranches` (default `wip/*`) intact. Flag them only when they are dirty or not synced with `origin`.
+  - **Immediate post-merge cleanup:** Clean up unneeded local branches and worktrees as soon as a feature, fix, hotfix, or release PR is merged and complete, and fast-forward the default branch (`git pull --ff-only`).
+  - **AI classification judgment:** Decide whether each non-default branch or worktree holds **long-running work** (keep, push often) or a **completed change** (clean up after the merge). If it is unclear, ask. Never delete long-running work on a guess.
 - **Interview once:** Personal defaults live in `~/.balakit/git-hygiene.json` with an
   optional gitignored `<repo>/.balakit/git-hygiene.json` override. Non-users pay zero
   standing prompt cost.
@@ -86,14 +92,23 @@ any skipped step with `skip: <reason>` or `n/a: <reason>`.
 5. **Present the classified report**
    - Show one concise table grouped into these buckets (omit empty buckets):
      - **Safe to clean:** prunable worktree registrations, clean merged worktrees past
-       age floor, merged (`git branch -d`) and `[gone]` (`git branch -D`) branches.
+       age floor, merged (`git branch -d`) and `[gone]` (`git branch -D`) branches
+       (clean up immediately once merged and complete).
+     - **Long-running projects (preserved):** clean, remote-synced branches/worktrees
+       matching `longRunningBranches` (for example `wip/*`) are
+       preserved as `active-long-running` — never proposed for deletion. If dirty or
+       unsynced with `origin`, move to **Needs decision** and nudge to sync.
      - **Harness-managed (harness ownership):** list owner, path, branch, and age;
        recommend settling in the host UI/tool.
-     - **Needs decision (safety floor):** dirty or unpushed worktrees, locked
-       worktrees, open-PR branches, aged stashes (`stash@{N}` with age and subject),
-       and wedged states (merge/rebase/cherry-pick/bisect, detached `HEAD`, stale
-       `index.lock`).
-     - **Local drift:** default branch behind `origin/<default>` (suggest `git pull --ff-only`).
+     - **Needs decision (safety floor):** dirty or unpushed worktrees, unsynced
+       long-running projects, locked worktrees, local-only unpushed branches (no
+       remote upstream), open-PR branches, aged stashes (`stash@{N}` with age and
+       subject), and wedged states (merge/rebase/cherry-pick/bisect, detached `HEAD`,
+       stale `index.lock`). For unmerged non-WIP branches/worktrees, explicitly assess
+       whether it is a long-running project (keep + sync) or finished work (clean up).
+     - **Local drift:** default branch behind `origin/<default>` (suggest
+       `git pull --ff-only`) or ahead of `origin/<default>` (warn: commits sitting
+       directly on a protected default branch — move to a PR branch).
    - If zero findings exist, state that the workspace is clean and stop.
 
 6. **Confirm before delete and execute**
