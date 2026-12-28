@@ -272,7 +272,7 @@ test("e2e tarball: project lifecycle — multi-harness init, add scoped rule, sh
     assert.ok(existsSync(join(cwd, ".cursor", "rules", "base.mdc")));
     assert.ok(lstatSync(join(cwd, ".cursor", "skills", "dissect")).isSymbolicLink());
 
-    // User customizes .agents/skills/dissect/SKILL.md -> update keeps it; update --force saves .bak!
+    // User customizes .agents/skills/dissect/SKILL.md -> update keeps it; update --force saves a copy!
     const skillFile = join(cwd, ".agents", "skills", "dissect", "SKILL.md");
     writeFileSync(skillFile, "# custom team dissect\n");
     assert.equal(runPacked(["update", "-y"], { cwd, home }).status, 0);
@@ -280,7 +280,7 @@ test("e2e tarball: project lifecycle — multi-harness init, add scoped rule, sh
 
     assert.equal(runPacked(["update", "-y", "--force"], { cwd, home }).status, 0);
     assert.equal(
-      readFileSync(join(cwd, ".agents", "skills", "dissect.bak", "SKILL.md"), "utf8"),
+      readFileSync(join(cwd, ".balakit", "backups", ".agents", "skills", "dissect", "SKILL.md"), "utf8"),
       "# custom team dissect\n",
     );
     assert.match(readFileSync(skillFile, "utf8"), /^name:\s*dissect\s*$/m);

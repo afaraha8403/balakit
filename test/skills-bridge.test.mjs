@@ -155,7 +155,7 @@ test("installSkills protects locally edited skill trees, backs up on --force, an
     assert.ok(second.kept.some((k) => k.includes("dissect")));
     assert.equal(readFileSync(dissectMd, "utf8"), "# user edited dissect\n");
 
-    // --force backs up to dissect.bak and restores packaged SKILL.md.
+    // --force backs up outside the skills directories and restores packaged SKILL.md.
     const forced = installSkills(["dissect"], {
       agentIds: ["cursor"],
       scope: "project",
@@ -164,8 +164,10 @@ test("installSkills protects locally edited skill trees, backs up on --force, an
       guard: { files: first.files, legacy: false, force: true },
     });
     assert.equal(forced.kept.length, 0);
-    assert.equal(readFileSync(join(cwd, ".agents", "skills", "dissect.bak", "SKILL.md"), "utf8"), "# user edited dissect\n");
+    assert.equal(readFileSync(join(cwd, ".balakit", "backups", ".agents", "skills", "dissect", "SKILL.md"), "utf8"), "# user edited dissect\n");
     assert.match(readFileSync(dissectMd, "utf8"), /name: dissect/);
+
+    assert.equal(existsSync(join(cwd, ".agents", "skills", "dissect.bak")), false, "a copy there would load as a skill");
 
     // Prune dropped agents (claude-code dropped when switching to cursor only).
     const pruned = pruneDroppedAgentSkillLinks(["dissect"], ["cursor"], "project", {
@@ -194,6 +196,38 @@ test("installSkills protects locally edited skill trees, backs up on --force, an
     assert.equal(rem.ok, true);
     assert.equal(existsSync(join(cwd, ".agents", "skills", "dissect")), false);
     assert.equal(existsSync(join(cwd, ".cursor", "skills", "dissect")), false);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("--force saves a copy before it replaces or removes a skill folder the user made", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "balakit-force-"));
+  const home = mkdtempSync(join(tmpdir(), "balakit-force-home-"));
+  const where = { scope: "project", cwd, home };
+  const own = join(cwd, ".claude", "skills", "dissect");
+  const backups = join(cwd, ".balakit", "backups");
+  const writeOwn = (text) => {
+    rmSync(own, { recursive: true, force: true });
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "SKILL.md"), text);
+  };
+
+  try {
+    writeOwn("# mine\n");
+    const forced = installSkills(["dissect"], { ...where, agentIds: ["claude-code"], guard: { files: {}, legacy: false, force: true } });
+    assert.equal(readFileSync(join(backups, ".claude", "skills", "dissect", "SKILL.md"), "utf8"), "# mine\n");
+    assert.match(forced.notes.join("\n"), /saved as \.balakit\/backups\/\.claude\/skills\/dissect/);
+
+    writeOwn("# mine again\n");
+    writeFileSync(join(cwd, ".agents", "skills", "dissect", "SKILL.md"), "# edited canonical\n");
+    const removed = removeSkills(["dissect"], { ...where, guard: { files: forced.files, legacy: false, force: true } });
+    assert.equal(existsSync(own), false);
+    assert.equal(existsSync(join(cwd, ".agents", "skills", "dissect")), false);
+    assert.equal(readFileSync(join(backups, ".claude", "skills", "dissect.2", "SKILL.md"), "utf8"), "# mine again\n");
+    assert.equal(readFileSync(join(backups, ".agents", "skills", "dissect", "SKILL.md"), "utf8"), "# edited canonical\n");
+    assert.equal(removed.notes.length, 2);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

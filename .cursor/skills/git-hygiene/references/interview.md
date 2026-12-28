@@ -1,7 +1,11 @@
-# Git Hygiene Preference Interview
+# Git Hygiene Repository Interview
 
-Run this **once per user** when `~/.balakit/git-hygiene.json` does not exist, or when
-the user invokes `/git-hygiene config` (or asks to change cleanup preferences).
+Run this **once per repository**, the first time the user asks for a git cleanup in a
+repository that has no `<repo>/.balakit/git-hygiene.json`. Run it again when the user
+invokes `/git-hygiene config` or asks to change the rules. Do not run it from a hook,
+and do not run it in a repository where the user never asked for a cleanup.
+
+Answers belong to this repository only. `balakit update` never writes this file.
 
 Use the host's native structured question tool (`AskUserQuestion`, `AskQuestion`,
 `question`, `request_user_input`, `vscode_askQuestions`, or `ask_user`) for every
@@ -9,81 +13,97 @@ choice. Keep options between 2 and 4. Put `(Recommended)` on the first option an
 `Say this in plain English` on the last option. Emit brief context prose before each
 blocking tool call.
 
+## Before you ask
+
+1. Read `<repo>/.balakit/release.md` if it exists. Reuse its hotfix pattern, long-running
+   patterns, and direct-commit answer, and skip those questions.
+2. Read `~/.balakit/git-hygiene.json` if it exists. Offer its values as the recommended
+   answers. Do not copy them without asking.
+3. List the branch names (`git branch -a --format="%(refname:short)"`) and propose the
+   naming pattern that the repository already uses.
+4. Skip any choice that the user already stated in chat.
+
 ## Step 0: Fast-track gate
 
-Ask one upfront question so users with no strong preference or users who want
-reminders off finish in one click:
-
-- **Prompt:** How should git hygiene work for you across repositories?
+- **Prompt:** No git cleanup rules are saved for this repository. How do you want to set them?
 - **Options:**
-  1. `Use safe defaults (Recommended)` — saves defaults (`reminders: "manual"`,
-     `action: "confirm"`, `ageHours: 24`, `stashAgeDays: 7`, `harnessManaged: "flag-only"`),
-     skips remaining questions, and continues the audit.
-  2. `Walk me through preferences` — asks the 4 short questions below.
-  3. `Keep reminders off, audit once now` — saves `reminders: "off"`, installs no
-     hooks, and continues the one-shot audit.
+  1. `Walk me through 5 short questions (Recommended)`
+  2. `Use safe defaults` — saves the config schema below as it is, and continues the audit.
+  3. `Audit once, save nothing` — continues with the defaults. The next cleanup asks again.
   4. `Say this in plain English`
 
-## The 4 preference questions (only when customizing)
+## The 5 questions
 
-Ask one question at a time. Skip any choice the user already stated in chat.
+Ask one question at a time.
 
-### 1. Reminder timing
+### 1. Branch naming
 
-- **Prompt:** When should your coding harness remind you about leftover git clutter?
+- **Prompt:** How are branches named in this repository?
+- **Options:** the pattern that you found (Recommended), `feat/*, fix/*, hotfix/*`, `No fixed pattern`,
+  `Say this in plain English`.
+- Save the patterns in `branchNaming`. Save `[]` for no fixed pattern.
+
+### 2. Direct commits to the default branch
+
+- **Prompt:** May work go straight to `<default branch>`, or only through a pull request?
 - **Options:**
-  1. `At session start via hook (Recommended)` — `reminders: "start"`
-  2. `At session start and end via hooks` — `reminders: "both"`
-  3. `Only when I run /git-hygiene` — `reminders: "manual"`
-  4. `Say this in plain English`
-
-*(Note: If the user asks for `end` only or `off` via free text, save `"end"` or `"off"`.)*
-
-### 2. Cleanup action posture
-
-- **Prompt:** When clutter is found, how hands-on should cleanup be?
-- **Options:**
-  1. `Ask before deleting anything (Recommended)` — `action: "confirm"`
-  2. `Auto-prune missing dirs, ask on rest` — `action: "auto-prune-dead"` (allows quiet
-     `git worktree prune` for already-deleted directories; still confirms every real
-     worktree or branch removal)
-  3. `Report only, never run git delete` — `action: "report-only"`
-  4. `Say this in plain English`
-
-### 3. Age floor and protected branches
-
-- **Prompt:** How old must a worktree or branch be before it counts as stale?
-- **Options:**
-  1. `24 hours, stashes 7 days (Recommended)` — `ageHours: 24`, `stashAgeDays: 7`
-  2. `72 hours, stashes 14 days` — `ageHours: 72`, `stashAgeDays: 14`
-  3. `No age floor (flag immediately)` — `ageHours: 0`, `stashAgeDays: 0`
-  4. `Say this in plain English`
-
-Always protect `main`, `master`, `staging`, and `develop`. If the user names extra
-protected branches or patterns (such as `release/*` or `prod`), append them to
-`protectedBranches`.
-
-### 4. Harness-managed worktrees
-
-- **Prompt:** How should worktrees created by AI tools (Claude Code, Cursor, T3 Code) be handled?
-- **Options:**
-  1. `Flag only, settle in host UI (Recommended)` — `harnessManaged: "flag-only"`
-  2. `Allow confirmed removal when stale` — `harnessManaged: "allow-confirm-if-stale"`
+  1. `Pull request only (Recommended)` — `allowDirectCommits: false`. The audit flags local commits on the default branch.
+  2. `Direct commits are fine` — `allowDirectCommits: true`. The audit reminds you to push them.
   3. `Say this in plain English`
+- Branch protection on the remote always wins. Never bypass it, whatever the answer is.
 
-## Config schema (`~/.balakit/git-hygiene.json`)
+### 3. Branches to keep
 
-Write valid JSON with 2-space indentation. Never store secrets or repo-specific paths
-in the global file.
+- **Prompt:** Which branches must never be proposed for cleanup?
+- **Options:**
+  1. `main, master, staging, develop, and wip/* (Recommended)`
+  2. `Those, plus others I name` — for example `release/*` or `spike/*`
+  3. `Say this in plain English`
+- Append permanent branches to `protectedBranches`. Append long-running projects to
+  `longRunningBranches`: the audit flags those only when they are dirty or not synced
+  with `origin`.
+
+### 4. Cleanup timing
+
+- **Prompt:** When does a merged branch or worktree count as ready to clean?
+- **Options:**
+  1. `At once, stashes after 7 days (Recommended)` — `ageHours: 0`, `stashAgeDays: 7`
+  2. `After 24 hours, stashes after 7 days` — `ageHours: 24`, `stashAgeDays: 7`
+  3. `After 72 hours, stashes after 14 days` — `ageHours: 72`, `stashAgeDays: 14`
+  4. `Say this in plain English`
+
+### 5. Reminders
+
+- **Prompt:** Should your coding tool remind you about leftover git clutter in this repository?
+- **Options:**
+  1. `Only when I run /git-hygiene (Recommended)` — `reminders: "manual"`
+  2. `At session start via hook` — `reminders: "start"`
+  3. `At session start and end via hooks` — `reminders: "both"`
+  4. `Say this in plain English`
+
+## Settings to offer only on request
+
+- `action`: `"confirm"` (default), `"auto-prune-dead"` (runs `git worktree prune` for
+  directories that are already gone, still confirms every real removal), or `"report-only"`.
+- `harnessManaged`: `"flag-only"` (default) or `"allow-confirm-if-stale"` for worktrees that
+  AI tools created.
+- `reminders`: `"end"` or `"off"`.
+
+## Config schema (`<repo>/.balakit/git-hygiene.json`)
+
+Write valid JSON with 2-space indentation. Never store secrets.
 
 ```json
 {
   "version": 1,
-  "reminders": "start",
+  "reminders": "manual",
   "action": "confirm",
-  "ageHours": 24,
+  "ageHours": 0,
   "stashAgeDays": 7,
+  "branchNaming": [],
+  "allowDirectCommits": false,
   "protectedBranches": ["main", "master", "staging", "develop"],
+  "longRunningBranches": ["wip/*"],
   "harnessManaged": "flag-only",
   "checks": {
     "worktrees": true,
@@ -95,18 +115,18 @@ in the global file.
 }
 ```
 
-### Optional repository override
+In a linked worktree, write the file in the main worktree. The audit reads it from there.
 
-Only create `<repo>/.balakit/git-hygiene.json` when the user explicitly asks for a
-project-specific override (for example, protecting `release/*` or disabling `stashes`
-in one repo). Recommend adding `.balakit/git-hygiene.json` to `.git/info/exclude` or
-`.gitignore` unless the team agreed to share protected branch rules.
+`~/.balakit/git-hygiene.json` is optional. It holds personal defaults under the
+repository file, and it never replaces the interview.
 
 ## After saving config
 
 1. Print the saved file path and a 1-line summary of active settings.
-2. If `reminders` is `"start"`, `"end"`, or `"both"`, offer to install the native host
+2. Tell the user that the file is new in the working tree. The team can commit it to share
+   the rules, or the user can add `.balakit/git-hygiene.json` to `.git/info/exclude`.
+3. If `reminders` is `"start"`, `"end"`, or `"both"`, offer to install the native host
    hook using the hook setup guide.
-3. If `reminders` changed to `"off"` or `"manual"`, remind the user that any existing
-   hook becomes silent automatically (and offer to remove it cleanly).
-4. Continue the audit unless the user asked for config setup only.
+4. If `reminders` changed to `"off"` or `"manual"`, remind the user that any existing
+   hook becomes silent in this repository (and offer to remove it cleanly).
+5. Continue the audit unless the user asked for config setup only.

@@ -114,7 +114,9 @@ Run `npx balakit@latest update` (or `npx balakit@latest doctor --fix`) to migrat
 - Translates renamed rules and consolidated skills (`release` → `base`, `nlm-skill` → `notebooklm`, `opinion` → `execute`, `unmatched-workflow` → `kit-workflows`, `generating-app-verify` / `refreshing-app-verify` → `verify-app`).
 - Deletes retired skill folders, retired `.mdc` rules, retired `balakit-nlm` Cursor plugins, and legacy `skills-lock.json` path entries.
 - Prunes redundant Cursor `.mdc` duplicates when `AGENTS.md` already carries always-on rules.
-- Preserves any rule file or skill folder you edited by hand (pass `--force` to replace and save your copy as `.bak`).
+- Preserves any rule file, managed block, or skill folder you edited by hand (pass `--force` to replace; BalaKit saves your copy first).
+- Saves a `.bak` copy once before it rewrites a managed block from BalaKit 1.25 or older, because those blocks do not show edits.
+- Never changes `.balakit/release.md` or `.balakit/git-hygiene.json`, your settings for one repository.
 
 ## Compatibility snapshot
 

@@ -7,23 +7,27 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { BEGIN, END, CMD, RETIRED_RULES, RETIRED_SKILLS, RETIRED_PLUGINS } from "./pkg.mjs";
+import { CMD, RETIRED_RULES, RETIRED_SKILLS, RETIRED_PLUGINS } from "./pkg.mjs";
 import { loadRules } from "./catalog.mjs";
-import { renderRulesBlock } from "./render.mjs";
+import { renderRulesBlock, readManagedBlock } from "./render.mjs";
 import {
   rulesByNames,
   sha256,
   userBlockTargets,
   resolveRuleTargets,
   findDuplicateUserClaudeRules,
+  removeKitFile,
+  retiredRuleGuard,
 } from "./rules-install.mjs";
-import { readManifest, projectManifestPath, globalManifestPath, isCorruptManifest, emptyManifest } from "./manifest.mjs";
+import { readManifest, projectManifestPath, globalManifestPath, isCorruptManifest, emptyManifest, guardFor } from "./manifest.mjs";
 import {
   allSkillLinkTargets,
   missingSkillLinksForAgents,
   treeSha256,
   hasLegacySkillsLock,
+  removeSkills,
 } from "./skills-install.mjs";
+import { sameResolvedPath } from "./entry.mjs";
 import { verifyUserHarnessConfigs } from "./mcp.mjs";
 
 /**
@@ -39,15 +43,6 @@ import { verifyUserHarnessConfigs } from "./mcp.mjs";
  *   retiredOnDisk: string[],
  * }} ScopeReport
  */
-
-function managedBlockOf(file) {
-  if (!existsSync(file)) return null;
-  const text = readFileSync(file, "utf8");
-  const a = text.indexOf(BEGIN);
-  const b = text.indexOf(END);
-  if (a < 0 || b < a) return null;
-  return text.slice(a + BEGIN.length, b).trim();
-}
 
 function isDanglingLink(p) {
   try {
@@ -112,29 +107,24 @@ export function pruneDanglingSkillLinks(
 
 /**
  * Scan disk for retired kit skills, rules, or plugins that survived an earlier
- * version or manual edit.
+ * version. Asks the same ownership check that `update` uses, so a file of the
+ * user's own under a retired name is never reported.
  */
 export function findRetiredArtifacts(
   scope,
   { cwd = process.cwd(), home = homedir(), env, claudeDirs = [], savedClaudeDirs = [] } = {},
 ) {
-  const root = scope === "user" ? home : cwd;
-  const prefix = scope === "user" ? "~/" : "";
-  const retired = [];
-  const skillTargets = [
-    { abs: join(root, ".agents", "skills"), key: `${prefix}.agents/skills` },
-    ...allSkillLinkTargets(scope, { cwd, home, env, claudeDirs, savedClaudeDirs }),
-  ];
-
-  for (const skill of RETIRED_SKILLS) {
-    if (skill === "mental") continue;
-    for (const t of skillTargets) {
-      const target = join(t.abs, skill);
-      if (existsSync(target) || isDanglingLink(target)) {
-        retired.push(`${t.key}/${skill}`);
-      }
-    }
-  }
+  const guard = guardFor(readManifest(scope === "user" ? globalManifestPath(home) : projectManifestPath(cwd)));
+  const retired = removeSkills([...RETIRED_SKILLS], {
+    scope,
+    cwd,
+    home,
+    env,
+    claudeDirs,
+    savedClaudeDirs,
+    dryRun: true,
+    guard,
+  }).removed;
 
   for (const rule of RETIRED_RULES) {
     if (rule === "mental") continue;
@@ -150,7 +140,7 @@ export function findRetiredArtifacts(
             ],
           ];
     for (const [abs, shown] of candidates) {
-      if (existsSync(abs)) retired.push(shown);
+      if (removeKitFile(abs, shown, retiredRuleGuard(rule, guard), { dryRun: true })) retired.push(shown);
     }
   }
 
@@ -174,7 +164,7 @@ export function verifyScope(
   scope,
   { cwd = process.cwd(), home = homedir(), env, claudeDirs = [] } = {},
 ) {
-  if (scope === "project" && resolve(cwd) === resolve(home)) {
+  if (scope === "project" && sameResolvedPath(resolve(cwd), resolve(home))) {
     return {
       scope,
       manifest: emptyManifest(),
@@ -209,11 +199,18 @@ export function verifyScope(
         ];
 
   const liveBlocks = allBlockCandidates
-    .map(([key, abs]) => [key, managedBlockOf(abs)])
+    .map(([key, abs]) => [key, readManagedBlock(abs)])
     .filter(([, b]) => b !== null);
+  const editedBlocks = liveBlocks.filter(([, b]) => b.state === "edited").map(([k]) => k);
+  const orphanBlocks = liveBlocks.filter(([, b]) => b.state !== "edited").map(([k]) => k);
+  if (editedBlocks.length) {
+    warn(
+      `You edited the balakit block in ${editedBlocks.join(", ")}. balakit keeps your version, and the block gets no rule changes. To get them, move your text outside the markers and run \`npx ${CMD}@latest update --force\` (your file is saved as .bak).`,
+    );
+  }
 
-  if (liveBlocks.length && !ruleNames.length && !isCorruptManifest(manifest)) {
-    issue(`Live balakit block in ${liveBlocks.map(([k]) => k).join(", ")} but the ${scope} manifest lists no rules.`);
+  if (orphanBlocks.length && !ruleNames.length && !isCorruptManifest(manifest)) {
+    issue(`Live balakit block in ${orphanBlocks.join(", ")} but the ${scope} manifest lists no rules.`);
   }
 
   if (ruleNames.length) {
@@ -247,16 +244,20 @@ export function verifyScope(
     });
 
     for (const [shown, abs] of expectedBlockMap.entries()) {
-      const b = managedBlockOf(abs);
+      const b = readManagedBlock(abs);
       if (b === null) {
         issue(`${shown} has no balakit block, but the manifest lists rules (${ruleNames.join(", ")}).`);
-      } else if (b !== expectedText) {
-        warn(`${shown} block differs from this balakit version (edited by hand, or written by another version). \`npx ${CMD}@latest update\` rewrites it.`);
+      } else if (b.state !== "edited" && b.body !== expectedText.trim()) {
+        const copy = b.state === "unsealed" ? " It saves a .bak copy of your file first." : "";
+        warn(`${shown} block was written by another balakit version. \`npx ${CMD}@latest update\` rewrites it.${copy}`);
       }
     }
   }
 
   for (const [key, hash] of Object.entries(manifest.files)) {
+    // A deselected skill keeps its hash so `remove` still protects the folder, which another tool may own now.
+    const skill = key.match(/^(?:~\/)?\.agents\/skills\/([^/]+)$/)?.[1];
+    if (skill && !manifest.skills.includes(skill)) continue;
     const target = key.startsWith("~/") ? join(home, key.slice(2)) : join(cwd, key);
     if (!existsSync(target)) {
       issue(`Missing ${key}. \`npx ${CMD}@latest doctor --fix\` or \`update\` restores it.`);

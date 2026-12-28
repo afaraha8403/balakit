@@ -9,8 +9,18 @@ Copy to `<repo>/.balakit/release.md` after the first-time interview. Fill every 
 
 | Channel | Branch | Tag pattern | GitHub prerelease? |
 |---------|--------|-------------|--------------------|
-| production | main | vX.Y.Z | no |
-| beta | staging | vX.Y.Z-beta.N | yes |
+| production | <branch> | vX.Y.Z | no |
+| beta (delete if unused) | <branch> | vX.Y.Z-beta.N | yes |
+| local dev build (delete if unused) | <branch> | vX.Y.Z-dev.N (never published) | n/a |
+
+## Branch protection
+
+- Release branch is PR-only: yes/no
+- Required status checks:
+- Version bump lands via: `release/<tag>` PR / direct commit
+- Hotfix branch pattern: (for example `hotfix/<slug>`, or none)
+- Long-running branch patterns: (for example `wip/*`, or none)
+- Before merge into the release branch: CI only / manual test of a local build on: <operating systems>
 
 ## Versioning
 
@@ -57,7 +67,7 @@ Copy to `<repo>/.balakit/release.md` after the first-time interview. Fill every 
 - Clean working tree required: yes
 - CI green on commit required: yes/no
 - Pause for explicit confirmation before production tag: yes
-- Never do: force-push tags, delete release tags, publish prod from staging
+- Never do: force-push tags, delete release tags, tag a channel from an unmapped branch
 
 ## Agent checklist (project-specific)
 

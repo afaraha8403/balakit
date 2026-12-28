@@ -1,7 +1,7 @@
 # Optional Host Lifecycle Hooks
 
 Reminders run through native host hooks, not standing prompt rules.
-The audit script reads `~/.balakit/git-hygiene.json` on each trigger:
+The audit script reads `<repo>/.balakit/git-hygiene.json` on each trigger, over optional defaults in `~/.balakit/git-hygiene.json`:
 
 - Exits silently (no output, no tokens) when the repo is clean.
 - Exits silently when `reminders` is `"off"` or `"manual"`, or when `--event` does not match `reminders`.
@@ -60,7 +60,7 @@ Ask the user which profile settings file (or files) to wire instead of assuming 
 ```
 
 Omit `Stop` if the user wants only `start` reminders.
-You can also keep both entries because `audit.mjs` filters by `reminders` in `~/.balakit/git-hygiene.json`.
+You can also keep both entries because `audit.mjs` filters by `reminders` in `<repo>/.balakit/git-hygiene.json`.
 
 ---
 
@@ -258,7 +258,7 @@ Offer these alternatives instead:
 
 ## Uninstalling hooks
 
-1. Set `"reminders": "off"` in `~/.balakit/git-hygiene.json` to silence every hook right away.
+1. Set `"reminders": "off"` in `<repo>/.balakit/git-hygiene.json` to silence the hooks in that repository right away.
 2. Remove the `audit.mjs --hook` entry or plugin file from any configured harness:
    - `~/.claude/settings.json` (and any wired `CLAUDE_CONFIG_DIR` or `~/.claude-profiles/<profile>/claude-code/settings.json`)
    - `~/.cursor/hooks.json`

@@ -203,6 +203,7 @@ export function guardFor(m, { force = false } = {}) {
     files,
     legacy: (m.rules.length > 0 || m.skills.length > 0) && keys.length === 0,
     legacySkills: m.skills.length > 0 && ((m._rawSchema ?? MANIFEST_SCHEMA) < 4 || !hasSkillHashes),
+    retired: [...(m._migratedRules ?? []), ...(m._migratedSkills ?? [])],
     force,
   };
 }

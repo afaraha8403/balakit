@@ -356,7 +356,7 @@ export async function cmdUpdate(opts = {}) {
         dryRun: opts.dryRun,
         force: opts.force,
       });
-      sweptOnly.push(...swept.removed);
+      sweptOnly.push(...swept.removed, ...swept.notes);
     }
   }
 

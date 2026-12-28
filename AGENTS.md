@@ -98,6 +98,8 @@ Climb the ladder before writing code → stop at the first rung that works:
 - **Grouping:** `[Unreleased]` on top; group entries under `Features` / `Fixes` / `Changes` newest-first (`rules/changelog.mdc` owns full format when editing `CHANGELOG.md`). Update `CHANGELOG.md` in the same commit/PR for user-visible changes.
 - **One version lockstep:** Git tag (`vX.Y.Z`), `package.json` `"version"` (`X.Y.Z`), `CHANGELOG.md` heading (`## [vX.Y.Z]`), and package publish must share one exact semver. Bump `package.json` first, run the repo's sync/generate step, never hand-edit generated manifests, and never tag an uncommitted version.
 - **Tag-workflow ownership:** When CI publishes on `v*` tags, push the committed tag only — do not also run `gh release create` or `npm publish` locally (use the `release-deploy` skill).
+- **Branch safety:** Never bypass branch protection. When a branch is protected, use a pull request. Never delete uncommitted or unpushed work unless the user confirms that item. Sync with `origin` often. Remove merged branches and worktrees after the merge. Keep long-running branches: before you remove a branch, find out whether it holds long-running or completed work.
+- **Repository rules come from the user:** Do not assume how a repository names branches, which branch ships which channel, or which test gates a merge. Read the answers in the repository's `.balakit/` folder. When `.balakit/release.md` is missing and the user asks for a release, the `release-deploy` skill interviews the user.
 
 <!-- from rules/comments.mdc -->
 ## Comments & Documentation

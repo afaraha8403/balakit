@@ -322,6 +322,23 @@ function isKitSkillLink(linkPath, canonicalDir, { recordedCopyHash } = {}) {
 }
 
 /**
+ * Copy a skill folder to `<root>/.balakit/backups/` before `--force` destroys it.
+ * A copy inside a skills directory would load as a second skill.
+ * @returns {string} The backup path, shown relative to the scope root.
+ */
+function backupSkillPath(src, key, root, { dryRun = false } = {}) {
+  const slug = key.replace(/^~\//, "").replace(/:/g, "").replace(/^\/+/, "");
+  const base = join(root, ".balakit", "backups", slug);
+  let dest = base;
+  for (let n = 2; existsSync(dest); n++) dest = `${base}.${n}`;
+  if (!dryRun) {
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(src, dest, { recursive: true });
+  }
+  return `${key.startsWith("~/") ? "~/" : ""}${relative(root, dest).replace(/\\/g, "/")}`;
+}
+
+/**
  * Install packaged skills into canonical `<root>/.agents/skills/<name>` and
  * link each selected agent's skill directory to it.
  *
@@ -412,17 +429,16 @@ export function installSkills(
         written.push(key);
         canWriteCanonical = false;
       } else {
-        const owned = recordedHash
-          ? curHash === recordedHash
-          : Boolean(guard.legacy || guard.legacySkills || isSymlink(dest));
-        if (!owned && !guard.force) {
+        const proven = recordedHash ? curHash === recordedHash : isSymlink(dest);
+        const legacy = !recordedHash && Boolean(guard.legacy || guard.legacySkills);
+        if (!proven && !legacy && !guard.force) {
           kept.push(key);
-          if (recordedHash) files[key] = recordedHash;
+          // With no hash at all, the manifest reads as legacy and the next update would replace this folder.
+          files[key] = recordedHash ?? nextHash;
           canWriteCanonical = false;
-        } else if (!owned && guard.force && !dryRun) {
-          rmSync(`${dest}.bak`, { recursive: true, force: true });
-          cpSync(dest, `${dest}.bak`, { recursive: true });
-          written.push(`${key} (your copy saved as ${key}.bak)`);
+        } else if (!proven) {
+          const copy = backupSkillPath(dest, key, root, { dryRun });
+          written.push(`${key} (your copy ${dryRun ? "would be " : ""}saved as ${copy})`);
         }
       }
     }
@@ -462,9 +478,16 @@ export function installSkills(
           continue;
         }
         const copyHash = guard.files[linkKey];
-        if (!isKitSkillLink(link, dest, { recordedCopyHash: copyHash }) && !guard.force && !isEmptyFile(link)) {
-          notes.push(`Skipped skill link for ${name}: ${linkKey} exists and is not a kit symlink.`);
-          continue;
+        if (!isKitSkillLink(link, dest, { recordedCopyHash: copyHash }) && !isEmptyFile(link)) {
+          if (!guard.force) {
+            notes.push(`Skipped skill link for ${name}: ${linkKey} exists and is not a kit symlink.`);
+            continue;
+          }
+          // Removing a foreign symlink loses no content; a real file or folder does.
+          if (!isSymlink(link)) {
+            const copy = backupSkillPath(link, linkKey, root, { dryRun });
+            notes.push(`Replaced ${linkKey}. Your copy ${dryRun ? "would be " : "is "}saved as ${copy}.`);
+          }
         }
       }
 
@@ -495,7 +518,7 @@ export function installSkills(
 
   if (kept.length) {
     notes.push(
-      `Kept ${kept.length} skill folder(s) you customized: ${kept.join(", ")}. Re-run with --force to replace them; your copy is saved as .bak.`,
+      `Kept ${kept.length} skill folder(s) you customized: ${kept.join(", ")}. Re-run with --force to replace them; your copy is saved under .balakit/backups/.`,
     );
   }
 
@@ -555,32 +578,50 @@ export function removeSkills(
 
     const isRetired = RETIRED_SKILLS.includes(name);
 
+    // A name alone, retired or current, does not prove that the kit wrote the folder.
+    const present = existsSync(canonical) || isSymlink(canonical);
+    const recorded = guard.files[key];
+    const packaged = join(SKILLS_DIR, name);
+    const proven =
+      present &&
+      (isSymlink(canonical) ||
+        hashSkillTree(canonical) === (recorded ?? (existsSync(packaged) ? hashSkillTree(packaged) : null)));
+    const legacy =
+      !recorded && Boolean(guard.legacy || guard.legacySkills) && (!isRetired || Boolean(guard.retired?.includes(name)));
+    const removable = present && (proven || legacy || guard.force);
+    if (isRetired && present && !removable) {
+      kept.push(key);
+      continue;
+    }
+
     for (const target of linkTargets) {
       const link = join(target.abs, name);
       const linkKey = `${target.key}/${name}`;
       if (!existsSync(link) && !isSymlink(link)) continue;
-      if (
+      const kitOwned =
         isKitSkillLink(link, canonical, { recordedCopyHash: guard.files[linkKey] }) ||
-        (isRetired && (existsSync(join(link, "SKILL.md")) || isEmptyFile(link))) ||
-        guard.force
-      ) {
+        (isRetired && isEmptyFile(link));
+      if (kitOwned || guard.force || (isRetired && legacy)) {
+        if (!kitOwned && !isSymlink(link)) {
+          const copy = backupSkillPath(link, linkKey, root, { dryRun });
+          notes.push(`Removed ${linkKey}. Your copy ${dryRun ? "would be " : "is "}saved as ${copy}.`);
+        }
         if (!dryRun) rmSync(link, { recursive: true, force: true });
         removed.push(linkKey);
         droppedKeys.push(linkKey);
+      } else if (isRetired) {
+        kept.push(linkKey);
       } else {
         notes.push(`Left ${linkKey} in place (not a kit symlink).`);
       }
     }
 
-    if (existsSync(canonical) || isSymlink(canonical)) {
-      const recorded = guard.files[key];
-      const owned =
-        guard.force ||
-        isSymlink(canonical) ||
-        (recorded
-          ? hashSkillTree(canonical) === recorded
-          : Boolean(guard.legacy || guard.legacySkills || isRetired || existsSync(join(SKILLS_DIR, name, "SKILL.md"))));
-      if (owned) {
+    if (present) {
+      if (removable) {
+        if (!proven) {
+          const copy = backupSkillPath(canonical, key, root, { dryRun });
+          notes.push(`Removed ${key}. Your copy ${dryRun ? "would be " : "is "}saved as ${copy}.`);
+        }
         if (!dryRun) rmSync(canonical, { recursive: true, force: true });
         removed.push(key);
         droppedKeys.push(key);

@@ -50,7 +50,7 @@ balakit init -y
 | `--agents <ids\|all>` | recorded, else detect | Tools to install for. Each tool gets only its own files (below) |
 | `--claude-dir <path>` | auto-discovered | Extra Claude Code profile directory for user scope (repeatable). BalaKit also auto-discovers `CLAUDE_CONFIG_DIR`, `~/.claude-profiles/*`, and `~/.claude-*`, and persists discovered profiles in `~/.balakit/installed.json` |
 | `--rules-only` | off | `init`: standing rules only, no default skills |
-| `--force` | off | Replace rule files or skill directories you changed. Your copy is saved as `<path>.bak` |
+| `--force` | off | Replace rule files, managed blocks, or skill directories you changed. A rule file copy is saved as `<path>.bak`; a skill folder copy is saved under `.balakit/backups/` |
 | `--fix` | off | `doctor`: reconcile and repair missing, stale, or broken files across active scopes |
 | `--cursor-plugins` | off | User scope + Cursor: also copy every plugin pack to `~/.cursor/plugins/local`. Once copied, `update` keeps them current |
 | `--json` | off | `list` / `status` / `doctor`: machine-readable output |
@@ -76,7 +76,17 @@ The first install uses `--agents`, or the tools it detects. After that, the CLI 
 
 ### Files you changed
 
-BalaKit records a SHA-256 hash of every rule file and canonical skill directory it writes. If a rule file or skill folder differs from its hash or predates BalaKit, `init`, `update`, and `remove` keep it and report it. `--force` replaces it and keeps your version as `<path>.bak`. Managed blocks in `AGENTS.md` and `CLAUDE.md` always rewrite, and `doctor` warns when you edited one.
+BalaKit records a SHA-256 hash of every rule file and canonical skill directory it writes. If a rule file or skill folder differs from its hash or predates BalaKit, `init`, `update`, and `remove` keep it and report it. `--force` replaces it and keeps your version: a rule file as `<path>.bak`, a skill folder under `.balakit/backups/` so that no agent loads the copy as a second skill. Managed blocks follow the same rule: see [Managed blocks](#managed-blocks).
+
+### Managed blocks
+
+The first line inside a block (in `AGENTS.md`, `CLAUDE.md`, and the user-level instruction files) is a seal: the hash of the text that BalaKit wrote.
+
+- **You did not edit the block:** `update` rewrites it.
+- **You edited the block:** `update`, `init`, `add`, and `remove` keep it and report it. The block then gets no rule changes from the kit. To get them, move your text outside the `BEGIN`/`END` markers and run `update --force`. BalaKit copies the file to `<file>.bak` (then `.bak.2`, and so on) first.
+- **The block has no seal (BalaKit 1.25 or older wrote it):** BalaKit cannot see if you edited it. It copies the file to `.bak` once, then rewrites the block with a seal.
+
+Settings for one repository (`.balakit/release.md` and `.balakit/git-hygiene.json`) belong to you. No BalaKit command changes them.
 
 `--personal`, `--with-personal`, `--lift-ignore`, `--mental-*`, or a name list containing `mental` print the [Mental](https://github.com/afaraha8403/mental) URL and exit 1. Continuity is not part of this package.
 
@@ -141,7 +151,7 @@ Schema 4 records SHA-256 hashes in `files` for rule files and canonical `.agents
 `balakit doctor` checks this kit across both manifests and disk:
 - corrupt manifests or unmigrated schema versions
 - duplicate overlapping rules/skills installed in both project and user scopes
-- missing or hand-edited managed blocks
+- missing or edited managed blocks
 - missing, locally edited, or retired rule files
 - recorded skills missing from disk, edited locally, or retired
 - broken skill links across agent directories (`.claude/skills`, `.cursor/skills`, `~/.copilot/skills`, etc.)

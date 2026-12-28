@@ -4,8 +4,10 @@
 
 | Channel | Branch | Tag | Example |
 |---------|--------|-----|---------|
-| production | `main` | `vMAJOR.MINOR.PATCH` | `v1.4.0` |
-| beta | `staging` | `vMAJOR.MINOR.PATCH-beta.N` | `v1.4.0-beta.2` |
+| production | from config | `vMAJOR.MINOR.PATCH` | `v1.4.0` |
+| beta | from config | `vMAJOR.MINOR.PATCH-beta.N` | `v1.4.0-beta.2` |
+
+`.balakit/release.md` names the branch for each channel.
 
 Rules:
 
@@ -15,7 +17,7 @@ Rules:
 - A beta **may** bump MAJOR/MINOR/PATCH (new base version) **or** only bump `N` on the same base.
   - First beta of a new minor: `v1.5.0-beta.1`
   - Next beta, same base: `v1.5.0-beta.2`
-  - Shipping that base to production later: `v1.5.0` (from `main`)
+  - Shipping that base to production later: `v1.5.0` (from the production branch)
 
 ## Choosing the next version
 
