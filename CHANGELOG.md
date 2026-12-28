@@ -10,20 +10,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v1.26.0]
 
 ### Features
-- Add a protected-branch PR flow to the `base` rule: no direct commits to `main`/`master`, and cleanup of merged branches and worktrees after merge.
-- `release-deploy` interviews you once per repository for the channel-to-branch map, the manual test that must pass before a merge, and branch naming. It no longer assumes that betas come from `staging`.
-- `release-deploy` probes branch rules before a version bump, and lands the bump through a `release/<tag>` PR when the branch is protected.
-- `git-hygiene` keeps synced long-running branches (`longRunningBranches`, default `wip/*`) without a reminder, and flags them when they are dirty or not synced with `origin`.
-- `git-hygiene` reports commits on the local default branch (`summary.driftAhead`) and local-only branches with unpushed commits.
+- `update`, `init`, `add`, and `remove` keep a managed block that you edited, and report it. `--force` replaces it after a `.bak` copy.
+- `git-hygiene` interviews you once per repository, on the first cleanup, and saves the rules in `<repo>/.balakit/git-hygiene.json`.
+- `git-hygiene` records branch naming (`branchNaming`) and whether direct commits to the default branch are allowed (`allowDirectCommits`).
+- `release-deploy` interviews you once per repository for the branch of each channel, the test before a merge, and branch naming.
+- `release-deploy` probes branch rules before a version bump, and uses a `release/<tag>` PR when the branch is protected.
+- `git-hygiene` keeps synced long-running branches (`longRunningBranches`, default `wip/*`), and flags them when they are dirty or not synced.
+- `git-hygiene` reports local commits on the default branch (`summary.driftAhead`) and local-only branches with unpushed commits.
+- Add branch safety to the `base` rule: no bypass of branch protection, regular sync, and cleanup after a merge.
 
 ### Fixes
-- `update`, `init`, `add`, and `remove` no longer discard your edits inside a managed block. BalaKit copies the file to `<file>.bak` and reports the copy before it rewrites or removes the block. The first update after this upgrade can make one copy of each block file.
-- `--force` now saves a copy before it replaces or removes a skill folder you made in an agent skill directory.
+- `update` no longer deletes your own skills and rules that share a name with a retired kit skill or rule.
+- `update` no longer replaces a skill or rule that you had before you installed BalaKit under the same name.
+- `remove` no longer deletes a skill folder that BalaKit did not write.
+- `--force` saves a copy before it replaces or removes a skill folder you made in an agent skill directory.
+- An update from a manifest without hashes saves a copy of each file or skill folder that it replaces.
 - `doctor` no longer warns about a skill that you deselected and another tool installed under the same name.
 
 ### Changes
+- The first update after this version copies each file with a managed block to `.bak` once if the block text changes.
+- `git-hygiene` no longer treats `~/.balakit/git-hygiene.json` as a finished setup. It supplies defaults only.
 - `--force` saves skill folder copies under `.balakit/backups/`, not as `<skill>.bak`, so that no agent loads a copy as a second skill.
-- `git-hygiene` now flags merged branches and clean merged worktrees at once (`ageHours` default `0`, was `24`). Set `ageHours` in `~/.balakit/git-hygiene.json` to keep a delay.
+- `git-hygiene` flags merged branches and clean merged worktrees at once (`ageHours` default `0`, was `24`).
 
 ## [v1.25.2]
 

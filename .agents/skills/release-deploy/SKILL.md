@@ -34,7 +34,7 @@ tags: ["release", "deploy", "semver", "github", "changelog", "beta", "production
 ## Before every release
 
 1. **Load project config (`.balakit/release.md` in the target repository)**
-   - Look for `.balakit/release.md` at the root of the target repository (never write project configs inside this skill's own directory).
+   - Look for `.balakit/release.md` at the root of the target repository (never write project configs inside this skill's own directory). In a linked worktree, look in the main worktree also.
    - If missing → run the **first-time interview** in [references/interview.md](references/interview.md), write `<repo>/.balakit/release.md` from [references/project.template.md](references/project.template.md), then continue.
 2. **Confirm channel** with the user via the host's native structured question tool (`AskUserQuestion`, `AskQuestion`, `question`, `request_user_input`, `vscode_askQuestions`, or `ask_user`): beta or production, with the branch that `release.md` maps to that channel. Never guess.
 3. **Verify git, branch protection, and workflow ownership** (match the active OS shell):

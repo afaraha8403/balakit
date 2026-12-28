@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Default configuration when no user or repository config file exists. */
@@ -24,6 +24,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   stashAgeDays: 7,
   protectedBranches: ["main", "master", "staging", "develop"],
   longRunningBranches: ["wip/*"],
+  branchNaming: [],
+  allowDirectCommits: false,
   harnessManaged: "flag-only",
   harnessPathMarkers: [
     "/.claude/worktrees/",
@@ -121,6 +123,7 @@ function mergeConfigLayer(base, layer) {
     ...base,
     protectedBranches: [...base.protectedBranches],
     longRunningBranches: [...base.longRunningBranches],
+    branchNaming: [...base.branchNaming],
     harnessPathMarkers: [...base.harnessPathMarkers],
     checks: { ...base.checks },
   };
@@ -151,6 +154,12 @@ function mergeConfigLayer(base, layer) {
     const valid = layer.longRunningBranches.filter((b) => typeof b === "string" && b.trim().length > 0);
     next.longRunningBranches = [...new Set([...next.longRunningBranches, ...valid])];
   }
+  if (Array.isArray(layer.branchNaming)) {
+    next.branchNaming = layer.branchNaming.filter((b) => typeof b === "string" && b.trim().length > 0);
+  }
+  if (typeof layer.allowDirectCommits === "boolean") {
+    next.allowDirectCommits = layer.allowDirectCommits;
+  }
   if (Array.isArray(layer.harnessPathMarkers)) {
     const valid = layer.harnessPathMarkers.filter((m) => typeof m === "string" && m.trim().length > 0);
     next.harnessPathMarkers = [...new Set([...next.harnessPathMarkers, ...valid])];
@@ -173,14 +182,18 @@ export function defaultUserConfigPath() {
 }
 
 /**
- * Load and merge user-level and optional repo-level `git-hygiene` configs.
+ * Load the repository config over optional user-level defaults.
+ * `configured` is true only when this repository has its own file: answers for
+ * one repository never stand in for the interview of another.
  * @param {string | null} repoRoot
  * @param {string | null} [explicitConfigPath]
+ * @param {string | null} [mainRoot] Main worktree, read when a linked worktree has no config of its own.
  */
-export function loadConfig(repoRoot, explicitConfigPath = null) {
+export function loadConfig(repoRoot, explicitConfigPath = null, mainRoot = null) {
   let config = mergeConfigLayer(DEFAULT_CONFIG, {});
   const configSources = [];
   const configErrors = [];
+  let configured = false;
 
   const userPath = explicitConfigPath || defaultUserConfigPath();
   const userLoaded = readJsonConfig(userPath);
@@ -188,21 +201,24 @@ export function loadConfig(repoRoot, explicitConfigPath = null) {
   if (userLoaded.data) {
     config = mergeConfigLayer(config, userLoaded.data);
     configSources.push(userPath);
+    configured = Boolean(explicitConfigPath);
   }
 
   if (repoRoot && !explicitConfigPath) {
-    const repoPath = join(repoRoot, ".balakit", "git-hygiene.json");
+    const candidates = [repoRoot, mainRoot].filter(Boolean).map((root) => join(root, ".balakit", "git-hygiene.json"));
+    const repoPath = candidates.find((file) => existsSync(file)) ?? candidates[0];
     const repoLoaded = readJsonConfig(repoPath);
     if (repoLoaded.error) configErrors.push(repoLoaded.error);
     if (repoLoaded.data) {
       config = mergeConfigLayer(config, repoLoaded.data);
       configSources.push(repoPath);
+      configured = true;
     }
   }
 
   return {
     config,
-    configured: configSources.length > 0,
+    configured,
     configSources,
     configErrors,
   };
@@ -535,7 +551,7 @@ export function formatHookLine(result) {
   }
   if (result.drift && result.drift.ahead > 0) {
     parts.push(
-      `${result.drift.defaultBranch} ahead by ${result.drift.ahead} (move to PR branch)`,
+      `${result.drift.defaultBranch} ahead by ${result.drift.ahead} (${result.config?.allowDirectCommits ? "push" : "move to PR branch"})`,
     );
   }
 
@@ -645,7 +661,15 @@ export function auditRepo(options = {}) {
   }
 
   const repoRoot = canonicalPath(topRes.stdout.trim());
-  const { config, configured, configSources, configErrors } = loadConfig(repoRoot, options.configPath);
+  const gitDirRes = runGit(repoRoot, ["rev-parse", "--absolute-git-dir"]);
+  const commonDirRes = runGit(repoRoot, ["rev-parse", "--git-common-dir"]);
+  const gitDir = gitDirRes.ok ? canonicalPath(gitDirRes.stdout.trim()) : join(repoRoot, ".git");
+  const gitCommonDir = commonDirRes.ok
+    ? canonicalPath(resolve(repoRoot, commonDirRes.stdout.trim()))
+    : gitDir;
+  const mainRoot = basename(gitCommonDir) === ".git" ? dirname(gitCommonDir) : null;
+
+  const { config, configured, configSources, configErrors } = loadConfig(repoRoot, options.configPath, mainRoot);
   if (typeof options.ageHoursOverride === "number" && Number.isFinite(options.ageHoursOverride)) {
     config.ageHours = Math.max(0, options.ageHoursOverride);
   }
@@ -655,13 +679,6 @@ export function auditRepo(options = {}) {
     const fetchRes = runGit(repoRoot, ["fetch", "--prune", "--quiet"]);
     if (!fetchRes.ok) fetchError = fetchRes.stderr.trim() || "git fetch --prune failed";
   }
-
-  const gitDirRes = runGit(repoRoot, ["rev-parse", "--absolute-git-dir"]);
-  const commonDirRes = runGit(repoRoot, ["rev-parse", "--git-common-dir"]);
-  const gitDir = gitDirRes.ok ? canonicalPath(gitDirRes.stdout.trim()) : join(repoRoot, ".git");
-  const gitCommonDir = commonDirRes.ok
-    ? canonicalPath(resolve(repoRoot, commonDirRes.stdout.trim()))
-    : gitDir;
 
   const headBranchRes = runGit(repoRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const currentBranch = headBranchRes.ok ? headBranchRes.stdout.trim() : null;
@@ -1065,7 +1082,7 @@ function renderHumanSummary(res) {
   if (!res.isGitRepo) return "Not inside a git repository.";
   const lines = [
     `Repo: ${res.repoRoot} (branch: ${res.currentBranch ?? "detached"}, default: ${res.defaultBranch ?? "unknown"})`,
-    `Config: ${res.configured ? res.configSources.join(", ") : "defaults (not yet configured)"}`,
+    `Config: ${res.configured ? res.configSources.join(", ") : "defaults (this repository is not configured yet)"}`,
   ];
   if (res.summary.totalFindings === 0) {
     lines.push("Clean — no stale worktrees, merged/gone branches, aged stashes, wedged states, or drift.");

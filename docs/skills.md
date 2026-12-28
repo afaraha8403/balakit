@@ -157,7 +157,7 @@ Use `marketing-psychology` for marketing copy. Use `authoring-skills-and-rules` 
 
 Audits and safely cleans local git workspace clutter: stale or prunable worktrees, harness-managed worktrees, merged or squash-merged (`[gone]`) local branches, aged stashes, wedged git states (interrupted merge/rebase/cherry-pick/bisect, detached `HEAD`, stale `index.lock`), and local default-branch drift.
 
-Runs a bundled offline Node audit script (`scripts/audit.mjs`). First use offers a one-click fast-track (`safe defaults`, `4-question preference interview`, or `keep reminders off`) saved in `~/.balakit/git-hygiene.json` with an optional gitignored `<repo>/.balakit/git-hygiene.json` override. Reminders wire into opt-in native host hooks (Claude Code, Cursor, OpenCode) rather than standing prompt rules, stay silent when clean, and skip subagents.
+Runs a bundled offline Node audit script (`scripts/audit.mjs`). The first cleanup in each repository runs a short interview (branch naming, direct commits, branches to keep, cleanup timing, reminders) and saves the answers in `<repo>/.balakit/git-hygiene.json`. `update` never touches that file. Reminders wire into opt-in native host hooks (Claude Code, Cursor, OpenCode) rather than standing prompt rules, stay silent when clean, and skip subagents.
 
 Do not use this for tags or releases. Use `release-deploy` for releases.
 

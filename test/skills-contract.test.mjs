@@ -140,7 +140,7 @@ test("git-hygiene ships one-level references, bundled offline audit script, and 
   const md = readFileSync(join(dir, "SKILL.md"), "utf8");
   assert.equal(existsSync(join(dir, "scripts", "audit.mjs")), true);
   assert.match(md, /scripts\/audit\.mjs/);
-  assert.match(md, /~\/\.balakit\/git-hygiene\.json/);
+  assert.match(md, /<repo>\/\.balakit\/git-hygiene\.json/);
 
   for (const ref of ["interview.md", "hooks.md"]) {
     const refPath = join(dir, "references", ref);

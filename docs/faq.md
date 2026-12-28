@@ -54,7 +54,7 @@ Yes. `--agents cursor,claude-code,opencode` (or `all`). Each tool gets only its 
 
 ## I edited a rule file or skill folder and `update` didn't overwrite it
 
-That is on purpose. BalaKit keeps rule files and canonical skill folders you changed, and `doctor` lists them as warnings. Run `npx balakit@latest update --force` to replace them. BalaKit saves your version first: a rule file as `<path>.bak`, a skill folder under `.balakit/backups/`.
+That is on purpose. BalaKit keeps rule files, managed blocks, and canonical skill folders you changed, and `doctor` lists them as warnings. Run `npx balakit@latest update --force` to replace them. BalaKit saves your version first: a rule file as `<path>.bak`, a skill folder under `.balakit/backups/`.
 
 ## How do I upgrade cleanly without duplicate or leftover files?
 

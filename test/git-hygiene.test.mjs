@@ -621,3 +621,39 @@ test("the current checkout does not hide dirty or unpushed long-running work", a
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("each repository needs its own config: user defaults apply but do not count as configured", () => {
+  const { base, repo } = makeRepoWithRemote();
+  const userConfig = join(base, "user-config.json");
+  const repoConfig = join(repo, ".balakit", "git-hygiene.json");
+  const linked = join(base, "linked");
+  const audit = (cwd) => {
+    const env = { ...process.env, BALAKIT_GIT_HYGIENE_CONFIG: userConfig };
+    const r = spawnSync(process.execPath, [AUDIT_SCRIPT, "--json"], { cwd, encoding: "utf8", env });
+    return JSON.parse(r.stdout);
+  };
+  try {
+    writeFileSync(userConfig, JSON.stringify({ ageHours: 24, stashAgeDays: 30 }));
+    const before = audit(repo);
+    assert.equal(before.configured, false);
+    assert.equal(before.config.ageHours, 24);
+
+    mkdirSync(dirname(repoConfig), { recursive: true });
+    writeFileSync(repoConfig, JSON.stringify({ ageHours: 0, branchNaming: ["feat/*"], allowDirectCommits: true }));
+    git(repo, ["worktree", "add", "-b", "feat/linked", linked]);
+    for (const cwd of [repo, linked]) {
+      const res = audit(cwd);
+      assert.equal(res.configured, true, cwd);
+      assert.equal(res.config.ageHours, 0);
+      assert.equal(res.config.stashAgeDays, 30);
+      assert.deepEqual(res.config.branchNaming, ["feat/*"]);
+    }
+
+    writeFileSync(join(repo, "direct.txt"), "x\n");
+    git(repo, ["add", "direct.txt"]);
+    git(repo, ["commit", "-m", "direct"]);
+    assert.match(audit(repo).hookLine, /main ahead by 1 \(push\)/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

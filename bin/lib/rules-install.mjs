@@ -22,15 +22,17 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { PERSONAL_RULES, RETIRED_RULES } from "./pkg.mjs";
-import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, managedBlockOf, rel } from "./render.mjs";
+import { mergeManaged, removeManaged, renderRulesBlock, hasManagedBlock, readManagedBlock, rel } from "./render.mjs";
 import { renderClaudeRule, renderCopilotInstructions } from "./rule-adapters.mjs";
 import { getCapability } from "./agents.mjs";
 import { resolveClaudeConfigDirs } from "./claude-profiles.mjs";
 
-const KIT_ALWAYS_RULE_SIGNATURES = Object.freeze({
+const KIT_USER_RULE_SIGNATURES = Object.freeze({
   base: /# Base Rules[\s\S]{0,400}The Meta-Principle/,
   testing: /# Testing[\s\S]{0,400}Every test must earn its place/,
   comments: /# Comments & Documentation[\s\S]{0,400}Default to zero comments/,
+  global: /# Global Rules[\s\S]{0,400}Meta-Principle/,
+  release: /# Release version lockstep/,
 });
 
 /**
@@ -62,7 +64,8 @@ export function userBlockTargets(home = homedir(), { env, claudeDirs = [], saved
 /**
  * Find stale kit always-on or retired rule files under `<claudeProfile>/rules/*.md`
  * that duplicate standing rules already loaded from `<claudeProfile>/CLAUDE.md`.
- * Only files matching known BalaKit rule signatures (or retired rule names) are returned.
+ * Only files whose text matches a BalaKit rule signature are returned: a name alone
+ * does not prove that the kit wrote the file.
  * @param {string} [home]
  * @param {{ env?: NodeJS.ProcessEnv, claudeDirs?: string[], savedClaudeDirs?: string[] }} [opts]
  * @returns {Array<{ abs: string, key: string, name: string }>}
@@ -79,21 +82,13 @@ export function findDuplicateUserClaudeRules(home = homedir(), { env, claudeDirs
     if (!hasManagedBlock(join(p.abs, "CLAUDE.md"))) continue;
     const rulesDir = join(p.abs, "rules");
     if (!existsSync(rulesDir)) continue;
-    for (const [name, sig] of Object.entries(KIT_ALWAYS_RULE_SIGNATURES)) {
+    for (const [name, sig] of Object.entries(KIT_USER_RULE_SIGNATURES)) {
       const abs = join(rulesDir, `${name}.md`);
       if (!existsSync(abs)) continue;
       try {
         if (!statSync(abs).isFile()) continue;
         const txt = readFileSync(abs, "utf8");
         if (sig.test(txt)) out.push({ abs, key: `${p.display}/rules/${name}.md`, name });
-      } catch {}
-    }
-    for (const retired of RETIRED_RULES) {
-      if (retired === "mental") continue;
-      const abs = join(rulesDir, `${retired}.md`);
-      if (!existsSync(abs)) continue;
-      try {
-        if (statSync(abs).isFile()) out.push({ abs, key: `${p.display}/rules/${retired}.md`, name: retired });
       } catch {}
     }
   }
@@ -131,24 +126,34 @@ export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
  *   files: Record<string, string>,
  *   legacy: boolean,
  *   force: boolean,
- *   blocks?: Record<string, string>,
+ *   retired?: string[],
  * }} FileGuard
+ *   `retired` lists the retired names that the old manifest recorded as installed.
  */
 
 /** Guard that owns nothing recorded and treats existing files as the user's. */
 export const freshGuard = () => ({ files: {}, legacy: false, force: false });
 
 /**
- * True when an existing file at `dest` is safe to replace or delete: it is
- * byte-identical to what the kit last wrote (hash in the manifest), or the
- * manifest predates hashes (`legacy`) and already listed this rule.
+ * Who an existing file at `dest` belongs to: `kit` when it is byte-identical to
+ * what the kit last wrote, `legacy` when the manifest lists the rule but predates
+ * hashes (edits cannot be told apart), otherwise `user`.
+ * @returns {"kit"|"legacy"|"user"}
  */
-function ownsFile(dest, key, guard) {
-  if (!existsSync(dest) || !statSync(dest).isFile()) return false;
+function ownerOf(dest, key, guard) {
+  if (!statSync(dest).isFile()) return "user";
   const recorded = guard.files[key];
-  if (recorded) return recorded === sha256(readFileSync(dest, "utf8"));
-  return guard.legacy;
+  if (recorded) return recorded === sha256(readFileSync(dest, "utf8")) ? "kit" : "user";
+  return guard.legacy ? "legacy" : "user";
 }
+
+/**
+ * Guard for one retired rule name. A manifest without hashes owns the file only
+ * when it listed that name; otherwise the file is the user's own, and `--force` does
+ * not reach it: that flag replaces kit files, and no kit file has this name.
+ */
+export const retiredRuleGuard = (name, guard) =>
+  RETIRED_RULES.includes(name) && !guard.retired?.includes(name) ? { ...guard, legacy: false, force: false } : guard;
 
 /** First `<file>.bak`, `<file>.bak.2`, … that does not exist, so no earlier copy is lost. */
 function freeBackupPath(file) {
@@ -157,73 +162,77 @@ function freeBackupPath(file) {
   return dest;
 }
 
-/**
- * Copy `file` aside before its managed block is replaced or removed, when the
- * block holds text the kit has no record of writing.
- * @param {string|null} next Block about to be written, or null on removal.
- * @returns {string} Report suffix naming the copy, or "" when none was needed.
- */
-function backupEditedBlock(file, key, next, guard, { dryRun = false } = {}) {
-  const cur = managedBlockOf(file);
-  if (cur === null || cur === next || guard.blocks?.[key] === sha256(cur)) return "";
+/** Copy `file` to a free `.bak` path and return the report suffix that names it. */
+function backupFile(file, key, { dryRun = false } = {}) {
   const dest = freeBackupPath(file);
   if (!dryRun) copyFileSync(file, dest);
-  return ` (previous file ${dryRun ? "would be " : ""}saved as ${key}${dest.slice(file.length)})`;
+  return ` (your copy ${dryRun ? "would be " : ""}saved as ${key}${dest.slice(file.length)})`;
 }
 
 /**
- * Write one kit file unless the user changed it. `--force` replaces it after
- * saving `<file>.bak`.
- * @returns {{ status: "wrote"|"same"|"kept"|"backed-up", hash: string }}
+ * Write (`next`) or remove (`next` null) the managed block of `file`.
+ * An edited block stays as it is unless `guard.force` is set. Text the kit
+ * cannot prove it wrote is copied to `.bak` before it is replaced.
+ * @returns {{ kept: boolean, copy: string }} `copy` is a report suffix naming the backup, or "".
+ */
+function applyBlock(file, key, next, guard, { dryRun = false } = {}) {
+  const cur = readManagedBlock(file);
+  const unchanged = cur !== null && next !== null && cur.body === next.trim();
+  if (cur?.state === "edited" && !unchanged && !guard.force) return { kept: true, copy: "" };
+
+  let copy = "";
+  if (cur && cur.state !== "clean" && !unchanged) copy = backupFile(file, key, { dryRun });
+  if (!dryRun) {
+    if (next === null) removeManaged(file);
+    else mergeManaged(file, next);
+  }
+  return { kept: false, copy };
+}
+
+/**
+ * Write one kit file unless the user changed it. A file the kit cannot prove it
+ * wrote (`--force`, or a manifest without hashes) is copied to `.bak` first.
+ * @returns {{ status: "wrote"|"same"|"kept", hash: string, copy: string }}
  */
 export function writeKitFile(dest, key, content, guard, { dryRun = false } = {}) {
   const hash = sha256(content);
+  let copy = "";
   if (existsSync(dest)) {
-    const cur = readFileSync(dest, "utf8");
-    if (cur === content) return { status: "same", hash };
-    if (!ownsFile(dest, key, guard)) {
-      if (!guard.force) return { status: "kept", hash: guard.files[key] ?? "" };
-      if (!dryRun) copyFileSync(dest, `${dest}.bak`);
-      if (!dryRun) writeFileSync(dest, content);
-      return { status: "backed-up", hash };
-    }
+    if (readFileSync(dest, "utf8") === content) return { status: "same", hash, copy };
+    const owner = ownerOf(dest, key, guard);
+    // The kit's hash is recorded even for a kept file: with no hash at all, the
+    // manifest reads as legacy and the next update would replace the user's file.
+    if (owner === "user" && !guard.force) return { status: "kept", hash: guard.files[key] ?? hash, copy };
+    if (owner !== "kit") copy = backupFile(dest, key, { dryRun });
   }
   if (!dryRun) {
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, content);
   }
-  return { status: "wrote", hash };
+  return { status: "wrote", hash, copy };
 }
 
 /**
- * Delete one kit file unless the user changed it (unless `guard.force` is set,
- * in which case a `.bak` copy is saved before deletion).
- * @returns {boolean} True when removed (or would be, on dry-run).
+ * Delete one kit file unless the user changed it. A file the kit cannot prove
+ * it wrote (`--force`, or a manifest without hashes) is copied to `.bak` first.
+ * @returns {{ copy: string } | null} Null when the file stays.
  */
 export function removeKitFile(dest, key, guard, { dryRun = false } = {}) {
-  if (!existsSync(dest) || !statSync(dest).isFile()) return false;
-  if (!ownsFile(dest, key, guard)) {
-    if (!guard.force) return false;
-    if (!dryRun) {
-      copyFileSync(dest, `${dest}.bak`);
-      unlinkSync(dest);
-    }
-    return true;
-  }
+  if (!existsSync(dest) || !statSync(dest).isFile()) return null;
+  const owner = ownerOf(dest, key, guard);
+  if (owner === "user" && !guard.force) return null;
+  const copy = owner === "kit" ? "" : backupFile(dest, key, { dryRun });
   if (!dryRun) unlinkSync(dest);
-  return true;
+  return { copy };
 }
 
 /**
  * Apply a `writeKitFile` result to the caller's report.
  */
 function track(out, shown, key, res) {
-  if (res.status === "kept") {
-    out.kept.push(shown);
-    return;
-  }
-  out.written.push(res.status === "backed-up" ? `${shown} (your copy saved as ${shown}.bak)` : shown);
   out.files[key] = res.hash;
+  if (res.status === "kept") out.kept.push(shown);
+  else out.written.push(`${shown}${res.copy}`);
 }
 
 /**
@@ -257,8 +266,9 @@ function writeCursorMdc(rules, cursorTarget, guard, out, { dryRun = false } = {}
     const dest = join(dir, `${r.name}.mdc`);
     const key = `${keyPrefix}/${r.name}.mdc`;
     if (!existsSync(dest)) continue;
-    if (removeKitFile(dest, key, guard, { dryRun })) {
-      out.removed.push(keyPrefix.startsWith("~") ? key : rel(dest));
+    const gone = removeKitFile(dest, key, guard, { dryRun });
+    if (gone) {
+      out.removed.push(`${keyPrefix.startsWith("~") ? key : rel(dest)}${gone.copy}`);
       out.droppedFiles.push(key);
     }
   }
@@ -270,6 +280,11 @@ function keptNote(kept) {
     ? `Kept ${kept.length} file(s) you changed (they differ from the kit): ${kept.join(", ")}. Re-run with --force to replace them; your copy is saved as .bak.`
     : null;
 }
+
+/** Heads-up note for managed blocks the guard left alone. */
+export const keptBlocksNote = (keys) =>
+  `Kept the balakit block you edited in: ${keys.join(", ")}. It gets no rule changes from the kit. ` +
+  "To get them, move your text outside the BEGIN/END markers, then re-run with --force. Your file is saved as .bak first.";
 
 /**
  * Where standing rules go for one scope, given the picked tools.
@@ -380,11 +395,12 @@ export function pruneStaleRuleArtifacts({
   env,
   claudeDirs = [],
   savedClaudeDirs = [],
-  guard = freshGuard(),
+  guard: scopeGuard = freshGuard(),
   dryRun = false,
 }) {
   const removed = [];
   const droppedFiles = [];
+  const keptBlocks = [];
   const activeSet = new Set(activeRules.map((r) => r.name));
   const scopedSet = new Set(activeRules.filter((r) => !r.always).map((r) => r.name));
   const root = scope === "user" ? home : cwd;
@@ -392,15 +408,15 @@ export function pruneStaleRuleArtifacts({
 
   for (const stale of targets.staleBlocks ?? []) {
     if (!hasManagedBlock(stale.abs)) continue;
-    const copy = backupEditedBlock(stale.abs, stale.key, null, guard, { dryRun });
-    if (!dryRun) removeManaged(stale.abs);
-    removed.push(`${stale.key}${copy}`);
+    const res = applyBlock(stale.abs, stale.key, null, scopeGuard, { dryRun });
+    if (res.kept) keptBlocks.push(stale.key);
+    else removed.push(`${stale.key}${res.copy}`);
   }
 
   const candidateNames = new Set([
     ...RETIRED_RULES,
     ...activeRules.map((r) => r.name),
-    ...Object.keys(guard.files ?? {})
+    ...Object.keys(scopeGuard.files ?? {})
       .map((k) => {
         const m = k.match(/(?:rules|instructions)\/([^/.]+)\.(?:mdc|instructions\.md|md)$/);
         return m ? m[1] : null;
@@ -409,6 +425,7 @@ export function pruneStaleRuleArtifacts({
   ]);
 
   for (const name of candidateNames) {
+    const guard = retiredRuleGuard(name, scopeGuard);
     const isRetired = RETIRED_RULES.includes(name) || !activeSet.has(name);
     const isScoped = scopedSet.has(name);
 
@@ -419,8 +436,9 @@ export function pruneStaleRuleArtifacts({
       isRetired ||
       (targets.cursor?.scopedOnly && !isScoped);
     if (shouldDropCursor && existsSync(join(cursorDir, `${name}.mdc`))) {
-      if (removeKitFile(join(cursorDir, `${name}.mdc`), cursorKey, guard, { dryRun })) {
-        removed.push(cursorKey);
+      const gone = removeKitFile(join(cursorDir, `${name}.mdc`), cursorKey, guard, { dryRun });
+      if (gone) {
+        removed.push(`${cursorKey}${gone.copy}`);
         droppedFiles.push(cursorKey);
       }
     }
@@ -428,8 +446,9 @@ export function pruneStaleRuleArtifacts({
     const scopedRefDest = join(root, ".balakit", "rules", `${name}.md`);
     const scopedRefKey = `${prefix}.balakit/rules/${name}.md`;
     if ((isRetired || !isScoped || !targets.blocks.length) && existsSync(scopedRefDest)) {
-      if (removeKitFile(scopedRefDest, scopedRefKey, guard, { dryRun })) {
-        removed.push(scopedRefKey);
+      const gone = removeKitFile(scopedRefDest, scopedRefKey, guard, { dryRun });
+      if (gone) {
+        removed.push(`${scopedRefKey}${gone.copy}`);
         droppedFiles.push(scopedRefKey);
       }
     }
@@ -438,8 +457,9 @@ export function pruneStaleRuleArtifacts({
       const claudeDest = join(cwd, ".claude", "rules", `${name}.md`);
       const claudeKey = `.claude/rules/${name}.md`;
       if ((isRetired || !isScoped || !targets.twins.claude) && existsSync(claudeDest)) {
-        if (removeKitFile(claudeDest, claudeKey, guard, { dryRun })) {
-          removed.push(rel(claudeDest));
+        const gone = removeKitFile(claudeDest, claudeKey, guard, { dryRun });
+        if (gone) {
+          removed.push(`${rel(claudeDest)}${gone.copy}`);
           droppedFiles.push(claudeKey);
         }
       }
@@ -447,8 +467,9 @@ export function pruneStaleRuleArtifacts({
       const copilotDest = join(cwd, ".github", "instructions", `${name}.instructions.md`);
       const copilotKey = `.github/instructions/${name}.instructions.md`;
       if ((isRetired || !isScoped || !targets.twins.copilot) && existsSync(copilotDest)) {
-        if (removeKitFile(copilotDest, copilotKey, guard, { dryRun })) {
-          removed.push(rel(copilotDest));
+        const gone = removeKitFile(copilotDest, copilotKey, guard, { dryRun });
+        if (gone) {
+          removed.push(`${rel(copilotDest)}${gone.copy}`);
           droppedFiles.push(copilotKey);
         }
       }
@@ -457,13 +478,15 @@ export function pruneStaleRuleArtifacts({
 
   if (scope === "user") {
     for (const dup of findDuplicateUserClaudeRules(home, { env, claudeDirs, savedClaudeDirs })) {
+      const copy =
+        scopeGuard.files[dup.key] === sha256(readFileSync(dup.abs, "utf8")) ? "" : backupFile(dup.abs, dup.key, { dryRun });
       if (!dryRun) unlinkSync(dup.abs);
-      removed.push(dup.key);
+      removed.push(`${dup.key}${copy}`);
       droppedFiles.push(dup.key);
     }
   }
 
-  return { removed, droppedFiles };
+  return { removed, droppedFiles, keptBlocks };
 }
 
 /**
@@ -488,20 +511,18 @@ export function installRules(
     pruneStale = true,
   } = {},
 ) {
-  const out = { written: [], removed: [], kept: [], notes: [], surfaces: [], files: {}, blocks: {}, droppedFiles: [] };
+  const out = { written: [], removed: [], kept: [], notes: [], surfaces: [], files: {}, droppedFiles: [] };
   if (!rules.length) return out;
 
   const isUser = targets.scope === "user";
   const scopedPointer = (r) => `${isUser ? "~/" : ""}.balakit/rules/${r.name}.md`;
   const block = renderRulesBlock(rules, { consumer: true, scopedPointer });
 
-  let backedUp = false;
+  const keptBlocks = [];
   for (const b of targets.blocks) {
-    const copy = backupEditedBlock(b.abs, b.key, block, guard, { dryRun });
-    backedUp ||= Boolean(copy);
-    if (!dryRun) mergeManaged(b.abs, block);
-    out.written.push(`${b.key.startsWith("~") ? b.key : rel(b.abs)}${copy}`);
-    out.blocks[b.key] = sha256(block);
+    const res = applyBlock(b.abs, b.key, block, guard, { dryRun });
+    if (res.kept) keptBlocks.push(b.key);
+    else out.written.push(`${b.key.startsWith("~") ? b.key : rel(b.abs)}${res.copy}`);
     out.surfaces.push(b.key);
   }
 
@@ -534,6 +555,7 @@ export function installRules(
     });
     out.removed.push(...pruned.removed);
     out.droppedFiles.push(...pruned.droppedFiles);
+    keptBlocks.push(...pruned.keptBlocks);
   }
 
   if (targets.unserved.length) {
@@ -541,11 +563,7 @@ export function installRules(
       `No standing-rule file for: ${targets.unserved.join(", ")} at this scope (they get skills only, or need rules set in their own settings).`,
     );
   }
-  if (backedUp) {
-    out.notes.push(
-      "A managed block differed from what balakit last wrote, or balakit had no record of it. The previous file is saved next to it (see the list above). Keep your own text outside the BEGIN/END markers.",
-    );
-  }
+  if (keptBlocks.length) out.notes.push(keptBlocksNote(keptBlocks));
   const kept = keptNote(out.kept);
   if (kept) out.notes.push(kept);
   out.surfaces = [...new Set(out.surfaces)];
@@ -608,7 +626,6 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
   const written = [];
   const removed = [];
   const kept = [];
-  const blocks = {};
   const block = remaining.length
     ? renderRulesBlock(remaining, { consumer: true, scopedPointer: (r) => `.balakit/rules/${r.name}.md` })
     : null;
@@ -616,15 +633,9 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
   for (const key of ["AGENTS.md", "CLAUDE.md"]) {
     const file = join(cwd, key);
     if (!hasManagedBlock(file)) continue;
-    const copy = backupEditedBlock(file, key, block, guard, { dryRun });
-    if (block) {
-      if (!dryRun) mergeManaged(file, block);
-      written.push(`${rel(file)}${copy}`);
-      blocks[key] = sha256(block);
-    } else {
-      if (!dryRun) removeManaged(file);
-      removed.push(`${rel(file)}${copy}`);
-    }
+    const res = applyBlock(file, key, block, guard, { dryRun });
+    if (res.kept) kept.push(`${rel(file)} (managed block)`);
+    else (block ? written : removed).push(`${rel(file)}${res.copy}`);
   }
 
   for (const r of toRemove) {
@@ -636,12 +647,13 @@ export function removeTeamRules(toRemove, remaining, { cwd = process.cwd(), dryR
     ];
     for (const [dest, key] of files) {
       if (!existsSync(dest)) continue;
-      if (removeKitFile(dest, key, guard, { dryRun })) removed.push(rel(dest));
+      const gone = removeKitFile(dest, key, guard, { dryRun });
+      if (gone) removed.push(`${rel(dest)}${gone.copy}`);
       else kept.push(rel(dest));
     }
   }
 
-  return { written, removed, kept, blocks };
+  return { written, removed, kept };
 }
 
 /**
@@ -655,22 +667,15 @@ export function removePersonalRules(
   const removed = [];
   const written = [];
   const kept = [];
-  const blocks = {};
   const block = remaining.length
     ? renderRulesBlock(remaining, { consumer: true, scopedPointer: (r) => `~/.balakit/rules/${r.name}.md` })
     : null;
 
   for (const [, file, key] of userBlockTargets(home, { env, claudeDirs, savedClaudeDirs })) {
     if (!hasManagedBlock(file)) continue;
-    const copy = backupEditedBlock(file, key, block, guard, { dryRun });
-    if (block) {
-      if (!dryRun) mergeManaged(file, block);
-      written.push(`${file}${copy}`);
-      blocks[key] = sha256(block);
-    } else {
-      if (!dryRun) removeManaged(file);
-      removed.push(`${file}${copy}`);
-    }
+    const res = applyBlock(file, key, block, guard, { dryRun });
+    if (res.kept) kept.push(`${file} (managed block)`);
+    else (block ? written : removed).push(`${file}${res.copy}`);
   }
 
   for (const r of toRemove) {
@@ -680,12 +685,13 @@ export function removePersonalRules(
     ];
     for (const [dest, key] of files) {
       if (!existsSync(dest)) continue;
-      if (removeKitFile(dest, key, guard, { dryRun })) removed.push(dest);
+      const gone = removeKitFile(dest, key, guard, { dryRun });
+      if (gone) removed.push(`${dest}${gone.copy}`);
       else kept.push(dest);
     }
   }
 
-  return { written, removed, kept, blocks };
+  return { written, removed, kept };
 }
 
 export const removeUserRules = removePersonalRules;

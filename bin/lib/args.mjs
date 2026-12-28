@@ -65,7 +65,7 @@ named rules/skills, for the tools you pass (else the recorded or detected ones).
 ${COMMON}
   --rules-only           Rules without the default skills
   --cursor-plugins       User scope + Cursor: also copy every plugin pack
-  --force                Replace rule files you changed (keeps a .bak copy)
+  --force                Replace rule files and blocks you changed (keeps a .bak copy)
 
 Examples:
   ${CMD} init                              guided setup
@@ -77,7 +77,7 @@ Adds rules and/or skills. Existing ones stay. Tools default to the ones
 recorded for this scope; --agents adds tools.
 
 ${COMMON}
-  --force                Replace rule files you changed (keeps a .bak copy)
+  --force                Replace rule files and blocks you changed (keeps a .bak copy)
 
 Example: ${CMD} add seo-ai-search seo-audit -y`,
   remove: `Usage: ${CMD} remove <names...> [options]
@@ -88,7 +88,7 @@ Removes rules/skills balakit installed. Rule files you changed are kept.
   --scope project|user   Which install to remove from (default: this repo)
   --dry-run              Show what would be removed
   -y, --yes              Do not ask
-  --force                Also delete rule files you changed
+  --force                Also delete rule files and blocks you changed (keeps a .bak copy)
   --cursor-plugins       Delete the plugin packs copied to ~/.cursor/plugins/local`,
   update: `Usage: ${CMD} update [options]
 
@@ -97,7 +97,7 @@ tools. Also restores deleted skills and rule files. Without --scope, both the
 repo and the machine install are refreshed.
 
 ${COMMON}
-  --force                Replace rule files you changed (keeps a .bak copy)
+  --force                Replace rule files and blocks you changed (keeps a .bak copy)
   --cursor-plugins       Start (or keep) copying Cursor plugin packs`,
   status: `Usage: ${CMD} status [--json]
 

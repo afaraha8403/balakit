@@ -16,6 +16,8 @@ gh repo view --json nameWithOwner,defaultBranchRef
 
 ### Questions (ask conversationally; batch related ones)
 
+If `<repo>/.balakit/git-hygiene.json` exists, reuse its `branchNaming`, `allowDirectCommits`, and `longRunningBranches` answers, and skip those questions.
+
 ### 1. Channels & branches
 
 Offer a map that fits the repository's real branches. Never write a map the user did not pick.

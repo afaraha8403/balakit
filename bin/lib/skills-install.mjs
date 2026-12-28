@@ -429,14 +429,14 @@ export function installSkills(
         written.push(key);
         canWriteCanonical = false;
       } else {
-        const owned = recordedHash
-          ? curHash === recordedHash
-          : Boolean(guard.legacy || guard.legacySkills || isSymlink(dest));
-        if (!owned && !guard.force) {
+        const proven = recordedHash ? curHash === recordedHash : isSymlink(dest);
+        const legacy = !recordedHash && Boolean(guard.legacy || guard.legacySkills);
+        if (!proven && !legacy && !guard.force) {
           kept.push(key);
-          if (recordedHash) files[key] = recordedHash;
+          // With no hash at all, the manifest reads as legacy and the next update would replace this folder.
+          files[key] = recordedHash ?? nextHash;
           canWriteCanonical = false;
-        } else if (!owned) {
+        } else if (!proven) {
           const copy = backupSkillPath(dest, key, root, { dryRun });
           written.push(`${key} (your copy ${dryRun ? "would be " : ""}saved as ${copy})`);
         }
@@ -578,14 +578,30 @@ export function removeSkills(
 
     const isRetired = RETIRED_SKILLS.includes(name);
 
+    // A name alone, retired or current, does not prove that the kit wrote the folder.
+    const present = existsSync(canonical) || isSymlink(canonical);
+    const recorded = guard.files[key];
+    const packaged = join(SKILLS_DIR, name);
+    const proven =
+      present &&
+      (isSymlink(canonical) ||
+        hashSkillTree(canonical) === (recorded ?? (existsSync(packaged) ? hashSkillTree(packaged) : null)));
+    const legacy =
+      !recorded && Boolean(guard.legacy || guard.legacySkills) && (!isRetired || Boolean(guard.retired?.includes(name)));
+    const removable = present && (proven || legacy || guard.force);
+    if (isRetired && present && !removable) {
+      kept.push(key);
+      continue;
+    }
+
     for (const target of linkTargets) {
       const link = join(target.abs, name);
       const linkKey = `${target.key}/${name}`;
       if (!existsSync(link) && !isSymlink(link)) continue;
       const kitOwned =
         isKitSkillLink(link, canonical, { recordedCopyHash: guard.files[linkKey] }) ||
-        (isRetired && (existsSync(join(link, "SKILL.md")) || isEmptyFile(link)));
-      if (kitOwned || guard.force) {
+        (isRetired && isEmptyFile(link));
+      if (kitOwned || guard.force || (isRetired && legacy)) {
         if (!kitOwned && !isSymlink(link)) {
           const copy = backupSkillPath(link, linkKey, root, { dryRun });
           notes.push(`Removed ${linkKey}. Your copy ${dryRun ? "would be " : "is "}saved as ${copy}.`);
@@ -593,20 +609,16 @@ export function removeSkills(
         if (!dryRun) rmSync(link, { recursive: true, force: true });
         removed.push(linkKey);
         droppedKeys.push(linkKey);
+      } else if (isRetired) {
+        kept.push(linkKey);
       } else {
         notes.push(`Left ${linkKey} in place (not a kit symlink).`);
       }
     }
 
-    if (existsSync(canonical) || isSymlink(canonical)) {
-      const recorded = guard.files[key];
-      const owned =
-        isSymlink(canonical) ||
-        (recorded
-          ? hashSkillTree(canonical) === recorded
-          : Boolean(guard.legacy || guard.legacySkills || isRetired || existsSync(join(SKILLS_DIR, name, "SKILL.md"))));
-      if (owned || guard.force) {
-        if (!owned) {
+    if (present) {
+      if (removable) {
+        if (!proven) {
           const copy = backupSkillPath(canonical, key, root, { dryRun });
           notes.push(`Removed ${key}. Your copy ${dryRun ? "would be " : "is "}saved as ${copy}.`);
         }

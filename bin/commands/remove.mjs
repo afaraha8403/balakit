@@ -141,7 +141,7 @@ export async function cmdRemove(opts) {
     if (r.removed.length) p.note(r.removed.join("\n"), opts.dryRun ? "Would remove" : "Removed");
     if (r.written.length) p.note(r.written.join("\n"), opts.dryRun ? "Would rewrite" : "Rewrote");
     if (r.kept.length) p.note(`${r.kept.join("\n")}\n(you changed these, so they stay)`, "Kept");
-    if (!opts.dryRun) recordRemove("project", { rules: projectRules.map((x) => x.name), files: ruleFileKeys(projectRules, "project"), blocks: r.blocks });
+    if (!opts.dryRun) recordRemove("project", { rules: projectRules.map((x) => x.name), files: ruleFileKeys(projectRules, "project") });
   }
 
   if (userRules.length) {
@@ -155,7 +155,7 @@ export async function cmdRemove(opts) {
     if (r.removed.length) p.note(r.removed.join("\n"), opts.dryRun ? "Would remove" : "Removed");
     if (r.written.length) p.note(r.written.join("\n"), opts.dryRun ? "Would rewrite" : "Rewrote");
     if (r.kept.length) p.note(`${r.kept.join("\n")}\n(you changed these, so they stay)`, "Kept");
-    if (!opts.dryRun) recordRemove("global", { rules: userRules.map((x) => x.name), files: ruleFileKeys(userRules, "user"), blocks: r.blocks });
+    if (!opts.dryRun) recordRemove("global", { rules: userRules.map((x) => x.name), files: ruleFileKeys(userRules, "user") });
   }
 
   if (skillNames.length) {

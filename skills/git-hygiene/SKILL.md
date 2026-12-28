@@ -4,11 +4,11 @@ description: >-
   Audit and safely clean local git workspace clutter: stale or prunable worktrees,
   harness-managed worktrees, merged or squash-merged [gone] local branches, aged
   stashes, wedged git states, and local default-branch drift. Runs a fast offline
-  Node audit script, captures personal preferences once in ~/.balakit/git-hygiene.json,
-  and optionally wires native host lifecycle hooks. Apply when the user asks to
-  clean up worktrees, prune old branches, check git hygiene, tidy a repo after
-  agent sessions, or configure git cleanup reminders. Use release-deploy for tags
-  and releases.
+  Node audit script, interviews the user once per repository and saves the rules
+  in <repo>/.balakit/git-hygiene.json, and optionally wires native host lifecycle
+  hooks. Apply when the user asks to clean up worktrees, prune old branches, check
+  git hygiene, tidy a repo after agent sessions, or configure git cleanup reminders.
+  Use release-deploy for tags and releases.
 user-invocable: true
 disable-model-invocation: false
 version: "1.0.0"
@@ -40,15 +40,16 @@ stashes, or wedged git states.
 - **Safety floor (non-overridable):** Never delete dirty worktrees, unpushed commits,
   locked worktrees, protected branches, or branches with an open pull request without
   explicit human confirmation. Never expire `git reflog` or rewrite shared history.
-- **Protected-branch & remote backup discipline:**
-  - Never commit directly onto a protected default branch (`main`/`master`). If `drift.ahead > 0` appears, move those commits onto a PR branch before resetting the local default branch (with user confirmation).
-  - **Sync with remote often:** Fetch and prune remotes, fast-forward the default and integration branches, and push active and long-running branches to `origin`, so work is never stranded on one machine.
-  - **Preserve long-running projects:** Keep branches and worktrees that match `longRunningBranches` (default `wip/*`) intact. Flag them only when they are dirty or not synced with `origin`.
-  - **Immediate post-merge cleanup:** Clean up unneeded local branches and worktrees as soon as a feature, fix, hotfix, or release PR is merged and complete, and fast-forward the default branch (`git pull --ff-only`).
-  - **AI classification judgment:** Decide whether each non-default branch or worktree holds **long-running work** (keep, push often) or a **completed change** (clean up after the merge). If it is unclear, ask. Never delete long-running work on a guess.
-- **Interview once:** Personal defaults live in `~/.balakit/git-hygiene.json` with an
-  optional gitignored `<repo>/.balakit/git-hygiene.json` override. Non-users pay zero
-  standing prompt cost.
+- **Good habits (every repository, before any interview):**
+  - **Never bypass branch protection.** If the remote refuses a direct push, use a pull request.
+  - **Sync with the remote often:** Fetch and prune remotes, fast-forward local default and integration branches, and push active and long-running branches, so no work exists on one machine only.
+  - **Keep long-running branches:** Leave branches and worktrees that match `longRunningBranches` (default `wip/*`) intact. Flag them only when they are dirty or not synced with `origin`.
+  - **Clean up after a merge:** Remove merged local branches and worktrees when the work is complete, then fast-forward the default branch (`git pull --ff-only`).
+  - **Classify before you delete:** Decide whether a branch holds **long-running work** (keep, push often) or a **completed change** (clean up after the merge). If it is unclear, ask. Never delete long-running work on a guess.
+- **Repository rules come from the user:** Branch naming, direct commits to the default
+  branch, protected branches, and cleanup timing live in `<repo>/.balakit/git-hygiene.json`.
+  Interview the user once per repository, on the first cleanup request. Do not assume that
+  the answers of one repository apply to another.
 - **Offline hooks:** Optional host lifecycle hooks run `scripts/audit.mjs --hook`
   offline (`<100ms`, zero `git fetch`, zero output when clean, skipped in subagents).
 
@@ -65,15 +66,15 @@ any skipped step with `skip: <reason>` or `n/a: <reason>`.
      stop.
 
 2. **First-time setup or `/git-hygiene config` (interview once)**
-   - If `configured` is `false` (no `~/.balakit/git-hygiene.json`) or the user asked
-     to change preferences, load [references/interview.md](references/interview.md).
+   - If `configured` is `false` (this repository has no `.balakit/git-hygiene.json`) or
+     the user asked to change the rules, load [references/interview.md](references/interview.md).
    - Emit a short status summary first, then invoke the host's native structured
      question tool (`AskUserQuestion`, `AskQuestion`, `question`, `request_user_input`,
      `vscode_askQuestions`, or `ask_user`; max 4 options, `(Recommended)` first,
      `Say this in plain English` last; plain numbered fallback only if zero question
      tools exist).
-   - Write `~/.balakit/git-hygiene.json` (never write user configs inside this skill's
-     installation directory).
+   - Write `<repo>/.balakit/git-hygiene.json` (never write configs inside this skill's
+     installation directory). `balakit update` never touches this file.
    - If the user chose `start`, `end`, or `both` reminders, load
      [references/hooks.md](references/hooks.md) and offer to wire the native hook for
      their active harness.
@@ -107,8 +108,9 @@ any skipped step with `skip: <reason>` or `n/a: <reason>`.
        stale `index.lock`). For unmerged non-WIP branches/worktrees, explicitly assess
        whether it is a long-running project (keep + sync) or finished work (clean up).
      - **Local drift:** default branch behind `origin/<default>` (suggest
-       `git pull --ff-only`) or ahead of `origin/<default>` (warn: commits sitting
-       directly on a protected default branch — move to a PR branch).
+       `git pull --ff-only`) or ahead of `origin/<default>` (suggest a push
+       when `allowDirectCommits` is `true`; otherwise suggest a move to a PR branch, and
+       confirm with the user before you reset the local default branch).
    - If zero findings exist, state that the workspace is clean and stop.
 
 6. **Confirm before delete and execute**

@@ -18,6 +18,7 @@ import {
   partitionRules,
   resolveRuleTargets,
   pruneStaleRuleArtifacts,
+  keptBlocksNote,
 } from "./rules-install.mjs";
 import { resolveSkillsShTargets } from "./skills-bridge.mjs";
 import {
@@ -310,17 +311,19 @@ export function sweepRetiredScope(
   const root = installScope === "user" ? home : cwd;
   const removed = [];
   const droppedFiles = [];
+  const notes = [];
 
-  const skillsToDrop = new Set(RETIRED_SKILLS.filter((s) => s !== "mental"));
-  if (activeSkills.length) {
-    for (const s of manifest.skills) {
-      if (!activeSkills.includes(s)) skillsToDrop.add(s);
-    }
-  }
-  if (skillsToDrop.size) {
-    const res = removeSkills([...skillsToDrop], { scope: installScope, cwd, home, ...claudeOpts, dryRun, guard });
+  const deselected = activeSkills.length ? manifest.skills.filter((s) => !activeSkills.includes(s)) : [];
+  // `--force` replaces kit skills. It must not reach a user's own skill that shares a retired name.
+  for (const [names, dropGuard] of [
+    [RETIRED_SKILLS, { ...guard, force: false }],
+    [deselected, guard],
+  ]) {
+    if (!names.length) continue;
+    const res = removeSkills(names, { scope: installScope, cwd, home, ...claudeOpts, dryRun, guard: dropGuard });
     removed.push(...res.removed);
     droppedFiles.push(...res.droppedKeys);
+    notes.push(...res.notes);
   }
 
   if (activeAgents?.length) {
@@ -354,6 +357,7 @@ export function sweepRetiredScope(
     dryRun,
   });
   removed.push(...prunedRules.removed);
+  if (prunedRules.keptBlocks.length) notes.push(keptBlocksNote(prunedRules.keptBlocks));
   droppedFiles.push(...prunedRules.droppedFiles);
 
   if (!dryRun) {
@@ -371,7 +375,7 @@ export function sweepRetiredScope(
     }
   }
 
-  return { removed: [...new Set(removed)], droppedFiles: [...new Set(droppedFiles)] };
+  return { removed: [...new Set(removed)], droppedFiles: [...new Set(droppedFiles)], notes };
 }
 
 /**
@@ -435,7 +439,6 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
           replaceRules: Boolean(plan.replaceSelection),
           surfaces: r.surfaces,
           files: r.files,
-          blocks: r.blocks,
           dropFiles: r.droppedFiles,
         },
         where,
@@ -591,6 +594,7 @@ export async function runInstallPlan(plan, { dryRun = false, yes = false, review
       p.note(swept.removed.join("\n"), dryRun ? "Would prune retired/dropped artifacts" : "Pruned retired/dropped artifacts");
     }
     droppedFiles.push(...swept.droppedFiles);
+    notes.push(...swept.notes);
   }
 
   if (notes.length) p.note([...new Set(notes)].join("\n\n"), "Heads-up");

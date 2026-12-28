@@ -25,7 +25,6 @@ import {
  *   surfaces: string[],
  *   claudeProfiles?: string[],
  *   files: Record<string, string>,
- *   blocks?: Record<string, string>,
  *   updatedAt: string,
  *   version: string,
  *   _migratedRules?: string[],
@@ -76,7 +75,6 @@ export function migrateManifest(data) {
       ? { claudeProfiles: [...new Set(data.claudeProfiles.map((x) => String(x).trim()).filter(Boolean))].sort() }
       : {}),
     files: data.files && typeof data.files === "object" && !Array.isArray(data.files) ? data.files : {},
-    ...(data.blocks && typeof data.blocks === "object" && !Array.isArray(data.blocks) ? { blocks: data.blocks } : {}),
     updatedAt: data.updatedAt ?? "",
     version: data.version ?? "",
     _rawSchema: typeof data.schema === "number" ? data.schema : 1,
@@ -125,9 +123,6 @@ export function writeManifest(file, data) {
     surfaces: [...new Set(data.surfaces ?? [])].sort(),
     ...(claudeProfiles.length ? { claudeProfiles } : {}),
     files: Object.fromEntries(Object.entries(data.files ?? {}).sort(([a], [b]) => a.localeCompare(b))),
-    ...(Object.keys(data.blocks ?? {}).length
-      ? { blocks: Object.fromEntries(Object.entries(data.blocks).sort(([a], [b]) => a.localeCompare(b))) }
-      : {}),
     updatedAt: new Date().toISOString(),
     version: VERSION,
   };
@@ -159,7 +154,6 @@ export function recordInstall(scope, patch, { cwd = process.cwd(), home = homedi
       ? [...(patch.claudeProfiles ?? [])]
       : [...(cur.claudeProfiles ?? []), ...(patch.claudeProfiles ?? [])],
     files: mergedFiles,
-    blocks: { ...cur.blocks, ...patch.blocks },
   };
   if (dryRun) return { file, ...next };
   return { file, ...writeManifest(file, next) };
@@ -187,7 +181,6 @@ export function recordRemove(scope, names, { cwd = process.cwd(), home = homedir
     surfaces: nextSurfaces,
     claudeProfiles: cur.claudeProfiles ?? [],
     files: nextFiles,
-    blocks: { ...cur.blocks, ...names.blocks },
   };
   if (dryRun) return { file, ...next };
   if (!existsSync(file) && !cur.rules.length && !cur.skills.length) return { file, ...next };
@@ -208,9 +201,9 @@ export function guardFor(m, { force = false } = {}) {
   const hasSkillHashes = keys.some((k) => k.includes(".agents/skills/"));
   return {
     files,
-    blocks: m.blocks ?? {},
     legacy: (m.rules.length > 0 || m.skills.length > 0) && keys.length === 0,
     legacySkills: m.skills.length > 0 && ((m._rawSchema ?? MANIFEST_SCHEMA) < 4 || !hasSkillHashes),
+    retired: [...(m._migratedRules ?? []), ...(m._migratedSkills ?? [])],
     force,
   };
 }
